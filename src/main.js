@@ -391,11 +391,25 @@ function renderPrep() {
   `;
 }
 
+const KEYWORD_GLOSSARY = [
+  { match: /精力|发量/, title: "⚡ 发量精力", desc: "部门共用精力，战斗中每秒自然恢复；高耗能同事触发技能需消耗精力，不足时会卡壳。" },
+  { match: /护盾/, title: "🛡️ 业绩护盾", desc: "优先抵消敌方造成的精神内耗伤害，保护部门心态值。" },
+  { match: /内耗/, title: "💢 精神内耗", desc: "直接伤害，先扣护盾再扣心态值（心态归零即全员离职判负）。" },
+  { match: /黑锅/, title: "🍳 黑锅", desc: "持续伤害状态，每层每秒扣减 1 点心态值，可无限叠加。" },
+  { match: /PUA/, title: "📉 PUA", desc: "降速状态，使对方部门全员技能冷却（CD）恢复速度降低 25%。" },
+  { match: /摸鱼/, title: "🐟 摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
+  { match: /画饼/, title: "🥧 画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
+  { match: /⭐/, title: "⭐ 星标工位", desc: "代表人际/汇报辐射格，在工位上选中同事可高亮查看对应格子。" },
+  { match: /镶嵌|外设/, title: "⚡ 外设插槽", desc: "选中候补席外设后，直接点击已上阵同事即可装配并永久强化。" },
+];
+
 function renderZoomModal() {
   if (!zoomItemId) return "";
   const item = ITEMS[zoomItemId];
   if (!item) return "";
   const meta = RARITY_META[item.rarity];
+  const textToScan = `${item.desc} ${item.energyCost ? "精力" : ""} ${item.stars?.length ? "⭐" : ""}`;
+  const matchedTerms = KEYWORD_GLOSSARY.filter((k) => k.match.test(textToScan));
   return `
     <div class="zoom-backdrop" id="zoom-backdrop">
       <div class="zoom-card">
@@ -411,6 +425,14 @@ function renderZoomModal() {
         ${
           zoomSockets.length
             ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#1d4ed8;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}</div>`
+            : ""
+        }
+        ${
+          matchedTerms.length
+            ? `<div class="zoom-glossary">
+                <strong style="color:#0f172a;">📖 词条解释：</strong>
+                ${matchedTerms.map((t) => `<div><strong>${t.title}</strong>：${t.desc}</div>`).join("")}
+              </div>`
             : ""
         }
         <button class="btn btn-gold" id="btn-close-zoom" style="width:100%;margin-top:10px;">关闭</button>

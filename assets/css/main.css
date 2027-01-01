@@ -711,6 +711,23 @@ body {
   object-fit: cover;
 }
 
+.zoom-glossary {
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border: 2px solid #94a3b8;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #334155;
+  max-height: 130px;
+  overflow-y: auto;
+}
+
+.zoom-glossary div + div {
+  margin-top: 3px;
+}
+
 .battle-enemy-head {
   display: flex;
   align-items: center;
