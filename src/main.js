@@ -26,15 +26,27 @@ import {
   socketPeripheral,
   toggleLockOffer,
 } from "./core/state.js";
-import { getItemSvg } from "./ui/art.js";
+import { PROJECTILES, getItemArtHtml } from "./ui/art.js";
 
 let state = loadRun() || createNewRun();
 let selected = null; // { source: 'bench' | 'placed', uid, rot }
 let expandMode = false;
+let showRecipes = false;
 let phase = "prep"; // 'prep' | 'battle'
-let battlePlayback = null; // { result, enemy, frameIdx, timer, fused }
+let battlePlayback = null;
 
 const app = document.getElementById("app");
+
+function ensureFxLayer() {
+  let layer = document.getElementById("fx-layer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "fx-layer";
+    layer.className = "fx-layer";
+    document.body.appendChild(layer);
+  }
+  return layer;
+}
 
 function showToast(msg) {
   const old = document.querySelector(".toast");
@@ -44,6 +56,47 @@ function showToast(msg) {
   el.textContent = msg;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2200);
+}
+
+function spawnProjectileAndFloat(log, enemyUnits, playerUnits) {
+  const layer = ensureFxLayer();
+  const actorEl = document.querySelector(`[data-battle-uid="${log.actorUid}"]`);
+  const isPlayer = log.side === "player";
+  const targetHpEl = document.getElementById(isPlayer ? "enemy-hp-bar" : "player-hp-bar");
+  if (!actorEl || !targetHpEl) return;
+
+  const aRect = actorEl.getBoundingClientRect();
+  const tRect = targetHpEl.getBoundingClientRect();
+  const allUnits = isPlayer ? playerUnits : enemyUnits;
+  const actorUnit = allUnits.find((u) => u.uid === log.actorUid);
+  const emoji = PROJECTILES[actorUnit?.itemId] || "📁";
+
+  actorEl.querySelector(".unit-card")?.classList.add("fire-pop");
+
+  const proj = document.createElement("div");
+  proj.className = "proj-fly";
+  proj.textContent = emoji;
+  proj.style.left = `${aRect.left + aRect.width / 2}px`;
+  proj.style.top = `${aRect.top + aRect.height / 2}px`;
+  layer.appendChild(proj);
+
+  requestAnimationFrame(() => {
+    proj.style.left = `${tRect.left + tRect.width / 2 + (Math.random() * 40 - 20)}px`;
+    proj.style.top = `${tRect.top + tRect.height / 2}px`;
+    proj.style.transform = "translate(-50%, -50%) scale(1.25) rotate(220deg)";
+  });
+
+  setTimeout(() => {
+    proj.remove();
+    const num = document.createElement("div");
+    const isShieldOnly = log.text.includes("护盾+") && !log.text.includes("内耗-");
+    num.className = `float-num ${isShieldOnly ? "shield" : ""}`;
+    num.textContent = log.text.replace(/^.*?：/, "");
+    num.style.left = `${tRect.left + tRect.width / 2 + (Math.random() * 50 - 25)}px`;
+    num.style.top = `${tRect.top}px`;
+    layer.appendChild(num);
+    setTimeout(() => num.remove(), 650);
+  }, 240);
 }
 
 function getSelectedItemInfo() {
@@ -95,6 +148,7 @@ function startBattle() {
     enemy,
     playerUnitsSnapshot: state.placed.map((u) => ({ ...u })),
     frameIdx: 0,
+    lastLogTime: -1,
     done: false,
     fused: [],
     timer: null,
@@ -105,15 +159,27 @@ function startBattle() {
     if (!battlePlayback) return;
     if (battlePlayback.frameIdx < battlePlayback.result.frames.length - 1) {
       battlePlayback.frameIdx += 2;
+      const frame =
+        battlePlayback.result.frames[
+          Math.min(battlePlayback.frameIdx, battlePlayback.result.frames.length - 1)
+        ];
+      const newLogs = battlePlayback.result.logs.filter(
+        (l) => l.t > battlePlayback.lastLogTime && l.t <= frame.t && l.type === "action"
+      );
+      battlePlayback.lastLogTime = frame.t;
+
       if (battlePlayback.frameIdx >= battlePlayback.result.frames.length - 1) {
         finishBattlePlayback();
       } else {
         renderBattleOnly();
+        newLogs.slice(0, 3).forEach((l) =>
+          spawnProjectileAndFloat(l, battlePlayback.enemy.units, battlePlayback.playerUnitsSnapshot)
+        );
       }
     } else {
       finishBattlePlayback();
     }
-  }, 90);
+  }, 100);
 }
 
 function finishBattlePlayback() {
@@ -127,50 +193,28 @@ function finishBattlePlayback() {
   render();
 }
 
-function renderTopbar() {
+function renderHudTop() {
   return `
-    <header class="topbar">
-      <div class="brand">
-        <span>📊 工位修罗场 Cubicle Battles</span>
-        <span class="brand-tag">第 ${state.round}/${state.maxRounds} 季</span>
+    <header class="hud-top">
+      <div class="hud-group">
+        <div class="coin-badge">💰 ${state.budget}</div>
+        <div class="round-badge">第 ${state.round}/${state.maxRounds} 季 · 🏆${state.wins}胜</div>
       </div>
-      <div class="stats-bar">
-        <div class="stat-pill">💰 部门预算: <strong>${state.budget}</strong></div>
-        <div class="stat-pill">❤️ 部门心态: <strong>${state.hp}</strong></div>
-        <div class="stat-pill">🏆 胜场: <strong>${state.wins}</strong></div>
-        <div class="stat-pill">⚠️ 容错(毕业警告): <strong>${"★".repeat(Math.max(0, state.lives))}</strong></div>
-        <button class="btn" id="btn-reset">🔄 重开一局</button>
-        ${
-          phase === "prep"
-            ? `<button class="btn btn-battle" id="btn-fight">⚔️ 开始部门交锋</button>`
-            : ""
-        }
+      <div class="hud-group">
+        <button class="btn" id="btn-recipes">🎓 晋升表</button>
+        <button class="btn" id="btn-reset">🔄 重开</button>
       </div>
     </header>
   `;
 }
 
-function renderPrep() {
-  const unlocked = getUnlockedSet(state);
-  const selInfo = getSelectedItemInfo();
-  const isSocketing = selInfo && selInfo.item.kind === "peripheral";
-  const pendingFusions = findPendingFusions(state.placed);
-
-  // Star cells highlight for selected placed unit
-  const starKeys = new Set();
-  if (selInfo && selected?.source === "placed") {
-    for (const sc of getStarCells(selInfo.itemId, selInfo.x, selInfo.y, selInfo.rot)) {
-      starKeys.add(`${sc.x},${sc.y}`);
-    }
-  }
-
-  const colLetters = ["A", "B", "C", "D", "E", "F"];
-  let cellsHtml = "";
-  for (let y = 0; y < GRID_ROWS; y++) {
+function renderBoardCells(unlocked, starKeys = new Set(), isExpand = false, rows = GRID_ROWS) {
+  let html = "";
+  for (let y = 0; y < rows; y++) {
     for (let x = 0; x < GRID_COLS; x++) {
       const key = `${x},${y}`;
       const isUnl = unlocked.has(key);
-      const canExp = expandMode && isAdjacentToUnlocked(unlocked, x, y);
+      const canExp = isExpand && isAdjacentToUnlocked(unlocked, x, y);
       const isStar = starKeys.has(key);
       const cls = [
         "grid-cell",
@@ -180,26 +224,74 @@ function renderPrep() {
       ]
         .filter(Boolean)
         .join(" ");
-      cellsHtml += `<div class="${cls}" data-x="${x}" data-y="${y}"></div>`;
+      html += `<div class="${cls}" data-x="${x}" data-y="${y}"></div>`;
     }
   }
+  return html;
+}
 
-  const placedHtml = state.placed
+function renderPlacedCards(units, options = {}) {
+  const { isBattle = false, actorProgress = [], selInfo = null, isSocketing = false } = options;
+  return units
     .map((u) => {
       const item = ITEMS[u.itemId];
       const { w, h } = getRotatedDims(item, u.rot);
-      const isSel = selected?.source === "placed" && selected.uid === u.uid;
-      const canSock = isSocketing && (u.sockets?.length || 0) < (item.slots || 0);
+      const isSel = !isBattle && selInfo && selected?.source === "placed" && selected.uid === u.uid;
+      const canSock = !isBattle && isSocketing && (u.sockets?.length || 0) < (item.slots || 0);
+      const act = isBattle ? actorProgress.find((a) => a.uid === u.uid) : null;
+      const pct = act ? Math.round(act.pct * 100) : 0;
+
       const slotsDots = Array.from({ length: item.slots || 0 }, (_, idx) => {
         const sid = u.sockets?.[idx];
         return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}">${sid ? "⚡" : ""}</span>`;
       }).join("");
+
       return `
-        <div class="placed-unit" data-placed-uid="${u.uid}" style="left:calc(${u.x} * var(--cell-size)); top:calc(${u.y} * var(--cell-size)); width:calc(${w} * var(--cell-size)); height:calc(${h} * var(--cell-size));">
-          <div class="unit-card ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}" style="background:${RARITY_META[item.rarity].bg}">
+        <div class="placed-unit"
+          ${isBattle ? `data-battle-uid="${u.uid}"` : `data-placed-uid="${u.uid}"`}
+          style="left:calc(${u.x} * (var(--cell-size) + 2px) + 3px); top:calc(${u.y} * (var(--cell-size) + 2px) + 3px); width:calc(${w} * var(--cell-size) + ${(w - 1) * 2}px); height:calc(${h} * var(--cell-size) + ${(h - 1) * 2}px);">
+          <div class="unit-card ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}">
             <div class="unit-sockets">${slotsDots}</div>
-            <div class="unit-art">${getItemSvg(item.id)}</div>
-            <div class="unit-name">${item.name}</div>
+            ${getItemArtHtml(item.id)}
+            <div class="unit-cd-badge">${item.cd}s</div>
+            <div class="unit-name-strip">${item.name}</div>
+            ${isBattle ? `<div class="cd-scanline" style="height:${pct}%"></div>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderPrep() {
+  const unlocked = getUnlockedSet(state);
+  const selInfo = getSelectedItemInfo();
+  const isSocketing = selInfo && selInfo.item.kind === "peripheral";
+  const pendingFusions = findPendingFusions(state.placed);
+
+  const starKeys = new Set();
+  if (selInfo && selected?.source === "placed") {
+    for (const sc of getStarCells(selInfo.itemId, selInfo.x, selInfo.y, selInfo.rot)) {
+      starKeys.add(`${sc.x},${sc.y}`);
+    }
+  }
+
+  const shopHtml = state.shop
+    .map((off) => {
+      const item = ITEMS[off.itemId];
+      const meta = RARITY_META[item.rarity];
+      return `
+        <div class="recruit-card ${off.sold ? "sold" : ""}">
+          <div class="rc-title" style="background:${meta.color}">${item.name}</div>
+          <div class="rc-art-box">
+            ${getItemArtHtml(item.id)}
+            <div class="rc-cost-tag">💰${item.cost}</div>
+          </div>
+          <div class="rc-size-tag">${item.sizeLabel}${item.cd ? ` · ${item.cd}秒` : ""}</div>
+          <div class="rc-desc">${item.desc}</div>
+          <div class="rc-actions">
+            <button class="btn" data-lock-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.locked ? "🔒" : "🔓"}</button>
+            <button class="btn btn-gold" data-buy-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.sold ? "已招" : "录用"}</button>
           </div>
         </div>
       `;
@@ -208,221 +300,189 @@ function renderPrep() {
 
   const benchHtml =
     state.bench.length === 0
-      ? `<span style="color:#64748b;font-size:12px;">备选区暂无人员/外设，请在右侧招聘市场录用。</span>`
+      ? `<span style="color:#94a3b8;font-size:11px;margin:auto 6px;">候补席空空如也 — 在上方人才市场录用同事或外设后，点选即可放入工位</span>`
       : state.bench
           .map((b) => {
             const item = ITEMS[b.itemId];
             const isSel = selected?.source === "bench" && selected.uid === b.uid;
             return `
               <div class="bench-chip ${isSel ? "selected" : ""}" data-bench-uid="${b.uid}">
-                <span style="width:24px;height:24px;display:inline-flex;">${getItemSvg(item.id)}</span>
-                <span>${item.name} <small style="color:#64748b">(${item.sizeLabel})</small></span>
+                <span style="width:26px;height:26px;display:inline-flex;border-radius:4px;overflow:hidden;">${getItemArtHtml(item.id)}</span>
+                <span>${item.name}</span>
               </div>
             `;
           })
           .join("");
 
-  const shopHtml = state.shop
-    .map((off) => {
-      const item = ITEMS[off.itemId];
-      const meta = RARITY_META[item.rarity];
-      return `
-        <div class="shop-card ${off.sold ? "sold" : ""}">
-          <div class="shop-top">
-            <div class="shop-art">${getItemSvg(item.id)}</div>
-            <div>
-              <div style="font-weight:900;font-size:13px;">${item.name}</div>
-              <span class="badge" style="background:${meta.bg};color:${meta.color}">${meta.label} · ${item.sizeLabel}</span>
-            </div>
-          </div>
-          <div class="shop-desc">${item.desc}</div>
-          <div class="shop-actions">
-            <button class="btn" data-lock-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.locked ? "🔒 已锁" : "🔓 锁定"}</button>
-            <button class="btn btn-primary" data-buy-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.sold ? "已录用" : `💰 ${item.cost}`}</button>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
-
   return `
-    ${renderTopbar()}
-    <main class="workspace">
-      <section class="panel">
-        <div class="panel-head">
-          <span>📋 部门工位表 (Department_Layout.xlsx)</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn ${expandMode ? "btn-primary" : ""}" id="btn-expand">📐 扩建工位 (💰${state.expandCost})</button>
-            ${
-              selInfo && selInfo.item.kind === "colleague"
-                ? `<button class="btn" id="btn-rotate">🔄 旋转 (R)</button>`
-                : ""
-            }
-            ${
-              selInfo
-                ? `<button class="btn btn-danger" id="btn-sell">💼 跳槽变现 (+💰${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
-                : ""
-            }
-          </div>
-        </div>
-        <div class="panel-body">
+    ${renderHudTop()}
+    <section class="upper-stage">
+      ${
+        state.pendingEvent
+          ? `<div class="event-strip">⚡ 突发事件【${state.pendingEvent.name}】：${state.pendingEvent.desc}</div>`
+          : ""
+      }
+      ${
+        pendingFusions.length > 0
+          ? `<div class="event-strip" style="background:#dcfce7;">✨ 晋升就绪：${pendingFusions.map((f) => f.recipe.label).join("、")}（战后融合）</div>`
+          : ""
+      }
+      ${
+        showRecipes
+          ? `<div class="event-strip" style="background:#ede9fe;">
+              🎓 晋升融合公式（相邻 1 轮自动进化）：<br/>
+              ${RECIPES.map((r) => `• ${r.label}`).join("<br/>")}
+            </div>`
+          : ""
+      }
+      <div class="shop-cards-row">${shopHtml}</div>
+      <div class="shop-controls">
+        <button class="btn" id="btn-reroll">🔄 刷新简历 (💰1)</button>
+        <button class="btn btn-red" id="btn-fight" style="font-size:14px;padding:7px 16px;">⚔️ 开始部门交锋</button>
+      </div>
+    </section>
+
+    <section class="lower-stage">
+      <div class="board-toolbar">
+        <button class="btn ${expandMode ? "btn-gold" : ""}" id="btn-expand">📐 扩建工位 (💰${state.expandCost})</button>
+        <div style="display:flex;gap:6px;">
           ${
-            state.pendingEvent
-              ? `<div class="event-banner">⚡ 本季突发事件【${state.pendingEvent.name}】：${state.pendingEvent.desc}</div>`
+            selInfo && selInfo.item.kind === "colleague"
+              ? `<button class="btn" id="btn-rotate">🔄 旋转 (R)</button>`
               : ""
           }
-          ${
-            pendingFusions.length > 0
-              ? `<div class="event-banner" style="background:#dcfce7;">✨ 检测到可晋升组合：${pendingFusions.map((f) => f.recipe.label).join("、")}（本轮战斗结束后自动融合！）</div>`
-              : ""
-          }
-          <div class="excel-wrap">
-            <div class="excel-col-headers">
-              <div></div>${colLetters.map((c) => `<div>${c}</div>`).join("")}
-            </div>
-            <div class="excel-body">
-              <div class="excel-row-headers">
-                ${Array.from({ length: GRID_ROWS }, (_, i) => `<div>${i + 1}</div>`).join("")}
-              </div>
-              <div class="cubicle-grid" id="cubicle-grid">
-                ${cellsHtml}
-                ${placedHtml}
-              </div>
-            </div>
-          </div>
-
-          <div style="margin-top:12px;">
-            <div style="font-weight:800;font-size:13px;margin-bottom:6px;">
-              🪑 候补席 / 外设包（先点击选中，再点工位格放置；外设请直接点已上阵同事镶嵌）
-            </div>
-            <div class="bench-list">${benchHtml}</div>
-          </div>
-
           ${
             selInfo
-              ? `<div class="recipe-hint">
-                  <strong>当前选中：${selInfo.item.name}</strong>（${selInfo.item.sizeLabel}）— ${selInfo.item.desc}
-                  ${
-                    selInfo.sockets?.length
-                      ? `<br/>已镶嵌外设：${selInfo.sockets.map((s) => ITEMS[s].name).join("、")}`
-                      : ""
-                  }
-                </div>`
+              ? `<button class="btn btn-red" id="btn-sell">💼 跳槽 (+💰${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
               : ""
           }
         </div>
-      </section>
+      </div>
 
-      <aside class="panel">
-        <div class="panel-head">
-          <span>💼 BOSS 直聘 · 人才市场</span>
-          <button class="btn" id="btn-reroll">🔄 刷新简历 (💰1)</button>
+      <div class="cubicle-board" id="cubicle-grid">
+        ${renderBoardCells(unlocked, starKeys, expandMode, GRID_ROWS)}
+        ${renderPlacedCards(state.placed, { isBattle: false, selInfo, isSocketing })}
+      </div>
+
+      <div class="bench-bar">${benchHtml}</div>
+
+      <div class="hp-bar-wrap">
+        <div class="hp-bar" id="player-hp-bar">
+          <div class="hp-fill" style="width:100%"></div>
+          <div class="hp-text">❤️ 心态值 ${state.hp}</div>
         </div>
-        <div class="panel-body">
-          <div class="shop-grid">${shopHtml}</div>
-          <div class="recipe-hint">
-            <strong>🎓 职场晋升融合公式（相邻摆放 1 轮后自动进化）：</strong><br/>
-            ${RECIPES.map((r) => `• ${r.label}`).join("<br/>")}
-          </div>
-        </div>
-      </aside>
-    </main>
+      </div>
+    </section>
+
+    <footer class="boss-dock">
+      <div class="boss-portrait">${getItemArtHtml("intern")}</div>
+      <div style="flex:1;">
+        <div style="font-weight:900;font-size:13px;">我方部门主管</div>
+        <div style="font-size:11px;color:#cbd5e1;">容错警告：${"❤️".repeat(Math.max(0, state.lives))}</div>
+      </div>
+      <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
+        ${selInfo ? `选中：${selInfo.item.name}` : "点击卡面可查看⭐星标与旋转"}
+      </div>
+    </footer>
   `;
 }
 
 function renderBattleMarkup() {
-  const { result, enemy, frameIdx, done, fused } = battlePlayback;
+  const { result, enemy, frameIdx, done, fused, playerUnitsSnapshot } = battlePlayback;
   const frame = result.frames[Math.min(frameIdx, result.frames.length - 1)];
   const logs = result.logs.filter((l) => l.t <= frame.t);
+  const lastLog = logs[logs.length - 1]?.text || "双方部门正在工位就位...";
 
-  const renderTeam = (label, sideData, units) => `
-    <div class="team-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:16px;">${label}</strong>
-        <span>心态 <strong>${sideData.hp}</strong>/${sideData.maxHp} ${sideData.shield > 0 ? `🛡️${sideData.shield}` : ""}</span>
-      </div>
-      <div class="bar-track"><div class="bar-fill-hp" style="width:${(sideData.hp / sideData.maxHp) * 100}%"></div></div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;">
-        <span>⚡ 发量精力: ${sideData.energy}/${sideData.maxEnergy}</span>
-        <span>
-          ${sideData.poison > 0 ? `🍳黑锅:${sideData.poison} ` : ""}
-          ${sideData.pie > 0 ? `🥧画饼:${sideData.pie} ` : ""}
-          ${sideData.slack > 0 ? `🐟摸鱼:${sideData.slack} ` : ""}
-          ${sideData.pua > 0 ? `💢PUA ` : ""}
-        </span>
-      </div>
-      <div class="bar-track" style="height:10px;"><div class="bar-fill-energy" style="width:${(sideData.energy / sideData.maxEnergy) * 100}%"></div></div>
-      <div class="actor-row">
-        ${units
-          .map((u) => {
-            const act = sideData.actors.find((a) => a.uid === u.uid);
-            const pct = act ? Math.round(act.pct * 100) : 0;
-            return `
-              <div class="actor-pill">
-                <div>${ITEMS[u.itemId].name}</div>
-                <div class="cd-mini"><div style="width:${pct}%"></div></div>
-              </div>
-            `;
-          })
-          .join("")}
-      </div>
+  const enemyUnlocked = new Set();
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) enemyUnlocked.add(`${x},${y}`);
+  const playerUnlocked = getUnlockedSet(state);
+
+  const statusHtml = (side) => `
+    <div class="status-pills">
+      ${side.shield > 0 ? `<span class="st-tag">🛡️护盾 ${side.shield}</span>` : ""}
+      ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">🍳黑锅 ${side.poison}</span>` : ""}
+      ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">🥧画饼 ${side.pie}</span>` : ""}
+      ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">🐟摸鱼 ${side.slack}</span>` : ""}
+      ${side.pua > 0 ? `<span class="st-tag" style="color:#c084fc;">💢PUA</span>` : ""}
     </div>
   `;
 
   return `
-    ${renderTopbar()}
-    <main class="workspace" style="grid-template-columns:1fr;">
-      <section class="panel">
-        <div class="panel-head">
-          <span>⚔️ 部门交锋现场 · 经过时间 ${frame.t.toFixed(1)}s ${frame.t >= 24 ? "🔥【996 死线时刻】" : ""}</span>
+    ${renderHudTop()}
+    <section class="upper-stage" style="background:linear-gradient(180deg,#2a1f2d 0%,#3a2632 100%);">
+      <div class="battle-enemy-head">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="boss-portrait" style="width:42px;height:42px;">${getItemArtHtml("pie_director")}</div>
           <div>
-            ${
-              !done
-                ? `<button class="btn" id="btn-skip">⏩ 跳过动画</button>`
-                : state.gameOver
-                ? `<button class="btn btn-primary" id="btn-restart-end">🔄 再开一局</button>`
-                : `<button class="btn btn-primary" id="btn-next-round">➡️ 进入第 ${state.round} 季</button>`
-            }
+            <div style="font-weight:900;font-size:13px;">🔴 ${enemy.name}</div>
+            <div style="font-size:11px;color:#fda4af;">交锋时间 ${frame.t.toFixed(1)}s ${frame.t >= 24 ? "🔥996死线" : ""}</div>
           </div>
         </div>
-        <div class="panel-body">
-          <div class="battle-stage">
-            ${renderTeam("🔵 我方部门", frame.player, battlePlayback.playerUnitsSnapshot)}
-            ${renderTeam(`🔴 ${enemy.name}`, frame.enemy, enemy.units)}
-          </div>
+        <div>
           ${
-            done
-              ? `<div style="text-align:center;margin-top:14px;">
-                  <div class="stamp ${result.win ? "win" : "lose"}">${result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"}</div>
-                  ${
-                    fused.length
-                      ? `<div class="event-banner" style="background:#dcfce7;">🎉 职场晋升触发：${fused.join("、")}</div>`
-                      : ""
-                  }
-                  ${
-                    state.gameOver
-                      ? `<div style="font-weight:900;font-size:16px;margin-top:6px;">
-                          ${state.lives > 0 ? "🏆 恭喜你带领部门熬过 8 个季度，成为职场传奇！" : "💼 部门全员离职，本局结束！"}（总胜场：${state.wins}）
-                        </div>`
-                      : ""
-                  }
-                </div>`
-              : ""
+            !done
+              ? `<button class="btn" id="btn-skip">⏩ 跳过</button>`
+              : state.gameOver
+              ? `<button class="btn btn-gold" id="btn-restart-end">🔄 再开一局</button>`
+              : `<button class="btn btn-green" id="btn-next-round">➡️ 第 ${state.round} 季</button>`
           }
-          <div class="battle-log" id="battle-log">
-            ${logs.map((l) => `<div>[${l.t.toFixed(1)}s] ${l.text}</div>`).join("")}
-          </div>
         </div>
-      </section>
-    </main>
+      </div>
+
+      <div class="battle-board" style="grid-template-rows:repeat(4,var(--cell-size));width:fit-content;">
+        ${renderBoardCells(enemyUnlocked, new Set(), false, 4)}
+        ${renderPlacedCards(enemy.units, { isBattle: true, actorProgress: frame.enemy.actors })}
+      </div>
+
+      <div class="hp-bar-wrap">
+        <div class="hp-bar" id="enemy-hp-bar">
+          <div class="hp-fill" style="width:${(frame.enemy.hp / frame.enemy.maxHp) * 100}%"></div>
+          <div class="hp-text">${frame.enemy.hp} / ${frame.enemy.maxHp} ${frame.enemy.shield > 0 ? `(+🛡️${frame.enemy.shield})` : ""}</div>
+        </div>
+        <div class="energy-mini"><div class="energy-fill" style="width:${(frame.enemy.energy / frame.enemy.maxEnergy) * 100}%"></div></div>
+        ${statusHtml(frame.enemy)}
+      </div>
+    </section>
+
+    <section class="lower-stage">
+      ${
+        done
+          ? `<div class="stamp-overlay">
+              <div class="stamp ${result.win ? "win" : "lose"}">${result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"}</div>
+              ${fused.length ? `<div style="color:#4ade80;font-size:12px;font-weight:800;">🎉 晋升融合：${fused.join("、")}</div>` : ""}
+              ${
+                state.gameOver
+                  ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-top:4px;">${
+                      state.lives > 0 ? "🏆 熬过 8 季，成为职场传奇！" : "💼 部门全员离职，本局结束！"
+                    }</div>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
+
+      <div class="battle-board" style="--cell-size:46px;grid-template-rows:repeat(6,var(--cell-size));width:fit-content;">
+        ${renderBoardCells(playerUnlocked, new Set(), false, GRID_ROWS)}
+        ${renderPlacedCards(playerUnitsSnapshot, { isBattle: true, actorProgress: frame.player.actors })}
+      </div>
+
+      <div class="hp-bar-wrap">
+        <div class="hp-bar" id="player-hp-bar">
+          <div class="hp-fill" style="width:${(frame.player.hp / frame.player.maxHp) * 100}%"></div>
+          <div class="hp-text">${frame.player.hp} / ${frame.player.maxHp} ${frame.player.shield > 0 ? `(+🛡️${frame.player.shield})` : ""}</div>
+        </div>
+        <div class="energy-mini"><div class="energy-fill" style="width:${(frame.player.energy / frame.player.maxEnergy) * 100}%"></div></div>
+        ${statusHtml(frame.player)}
+      </div>
+
+      <div class="battle-ticker">📢 ${lastLog}</div>
+    </section>
   `;
 }
 
 function renderBattleOnly() {
   app.innerHTML = renderBattleMarkup();
   bindBattleEvents();
-  const logEl = document.getElementById("battle-log");
-  if (logEl) logEl.scrollTop = logEl.scrollHeight;
 }
 
 function bindBattleEvents() {
@@ -457,6 +517,11 @@ function render() {
 
   app.innerHTML = renderPrep();
 
+  document.getElementById("btn-recipes")?.addEventListener("click", () => {
+    showRecipes = !showRecipes;
+    render();
+  });
+
   document.getElementById("btn-reset")?.addEventListener("click", () => {
     clearRun();
     state = createNewRun();
@@ -477,7 +542,7 @@ function render() {
     if (!selected) return;
     const res = sellUnit(state, selected.uid);
     if (res.ok) {
-      showToast(`同事跳槽成功，收回 💰${res.refund} 预算！`);
+      showToast(`同事跳槽成功，收回 💰${res.refund}！`);
       selected = null;
       saveRun(state);
       render();
