@@ -3,8 +3,8 @@
 export const HEROES = [
   {
     id: "teg",
-    name: "科技研发事业群 · 程序",
-    shortName: "科技研发 (TEG)",
+    name: "产品研发事业群 · 江若铭",
+    shortName: "产品研发 (TEG)",
     tag: "研发 · 内卷流",
     depts: ["研发"],
     art: "overtime_coder",
@@ -18,8 +18,8 @@ export const HEROES = [
   },
   {
     id: "ebg",
-    name: "电商零售事业群 · 贾大饼",
-    shortName: "电商零售 (EBG)",
+    name: "电商地产事业群 · 陆长风",
+    shortName: "电商地产 (EBG)",
     tag: "销售 · 画饼流",
     depts: ["销售"],
     art: "pie_director",
@@ -33,8 +33,8 @@ export const HEROES = [
   },
   {
     id: "fbg",
-    name: "金融法务事业群 · 钱律",
-    shortName: "金融法务 (FBG)",
+    name: "金融法律事业群 · 楚淮萱",
+    shortName: "金融法律 (FBG)",
     tag: "法务 · 黑锅流",
     depts: ["法务"],
     art: "hrbp",
@@ -48,7 +48,7 @@ export const HEROES = [
   },
   {
     id: "obg",
-    name: "综合后勤事业群 · 莫余",
+    name: "综合后勤事业群 · 东方朔烨",
     shortName: "综合后勤 (OBG)",
     tag: "后勤 · 养生流",
     depts: ["后勤"],
@@ -63,7 +63,7 @@ export const HEROES = [
   },
   {
     id: "ieg",
-    name: "文娱传媒事业群 · 宣发姐",
+    name: "文娱传媒事业群 · 孙煜",
     shortName: "文娱传媒 (IEG)",
     tag: "公关 · 甩锅流",
     depts: ["公关"],
