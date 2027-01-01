@@ -704,7 +704,7 @@ function render() {
     return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
   };
 
-  const getGridTargetAt = (clientX, clientY) => {
+  const getGridTargetAt = (clientX, clientY, w = 1, h = 1) => {
     const board = document.getElementById("cubicle-grid");
     if (!board) return null;
     const rect = board.getBoundingClientRect();
@@ -713,8 +713,10 @@ function render() {
     }
     const cellW = rect.width / GRID_COLS;
     const cellH = rect.height / GRID_ROWS;
-    const x = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((clientX - rect.left) / cellW)));
-    const y = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((clientY - rect.top) / cellH)));
+    const anchorX = clientX - ((w - 1) * cellW) / 2;
+    const anchorY = clientY - ((h - 1) * cellH) / 2;
+    const x = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((anchorX - rect.left) / cellW)));
+    const y = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((anchorY - rect.top) / cellH)));
     return { x, y };
   };
 
@@ -743,12 +745,26 @@ function render() {
             clearTimeout(pressTimer);
             pressTimer = null;
           }
+          const item = ITEMS[payload.itemId];
+          const boardRect = document.getElementById("cubicle-grid")?.getBoundingClientRect();
+          const cellW = boardRect ? boardRect.width / GRID_COLS : 56;
+          const cellH = boardRect ? boardRect.height / GRID_ROWS : 56;
+          const { w, h } = item.kind === "colleague" ? getRotatedDims(item, payload.rot || 0) : { w: 1, h: 1 };
           ghost = document.createElement("div");
           ghost.className = "drag-ghost";
-          ghost.innerHTML = `<div class="bench-chip selected" style="padding:6px 10px;">
-            <span style="width:28px;height:28px;display:inline-flex;">${getItemArtHtml(payload.itemId)}</span>
-            <span>${ITEMS[payload.itemId].name}</span>
-          </div>`;
+          if (item.kind === "colleague") {
+            ghost.style.width = `${Math.round(w * cellW)}px`;
+            ghost.style.height = `${Math.round(h * cellH)}px`;
+            ghost.innerHTML = `<div class="unit-card selected" style="width:100%;height:100%;">
+              ${getItemArtHtml(item.id)}
+              <div class="unit-name-strip">${item.name}</div>
+            </div>`;
+          } else {
+            ghost.innerHTML = `<div class="bench-chip selected" style="padding:5px 8px;">
+              <span style="width:26px;height:26px;display:inline-flex;">${getItemArtHtml(item.id)}</span>
+              <span>${item.name}</span>
+            </div>`;
+          }
           document.body.appendChild(ghost);
           activeDrag = payload;
         }
@@ -768,10 +784,11 @@ function render() {
         } else if (payload.source === "placed" && isOverBench(ev.clientX, ev.clientY)) {
           document.getElementById("bench-bar")?.classList.add("drop-bench");
         } else {
-          const cell = getGridTargetAt(ev.clientX, ev.clientY);
+          const rot = payload.rot || 0;
+          const { w, h } = getRotatedDims(item, rot);
+          const cell = getGridTargetAt(ev.clientX, ev.clientY, w, h);
           if (cell) {
             const unlocked = getUnlockedSet(state);
-            const rot = payload.rot || 0;
             const ok = canPlace(
               state.placed,
               unlocked,
@@ -824,7 +841,9 @@ function render() {
           }
           render();
         } else {
-          const cell = getGridTargetAt(ev.clientX, ev.clientY);
+          const rot = activeDrag.rot || 0;
+          const { w, h } = getRotatedDims(item, rot);
+          const cell = getGridTargetAt(ev.clientX, ev.clientY, w, h);
           if (cell) {
             const res =
               activeDrag.source === "bench"
