@@ -10,6 +10,10 @@ const IMAGE_CARDS = new Set([
   "slacker",
   "pressure_cooker",
   "mech_keyboard",
+  "outsource_team",
+  "coffee_machine",
+  "hrbp",
+  "old_fox",
 ]);
 
 const SVGS = {
