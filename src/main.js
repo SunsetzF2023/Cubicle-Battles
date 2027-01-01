@@ -30,6 +30,7 @@ import {
   toggleLockOffer,
 } from "./core/state.js";
 import { PROJECTILES, getItemArtHtml } from "./ui/art.js";
+import { ico } from "./ui/icons.js";
 
 let state = loadRun() || createNewRun();
 let selected = null; // { source: 'bench' | 'placed', uid, rot }
@@ -202,12 +203,12 @@ function renderHudTop() {
   return `
     <header class="hud-top">
       <div class="hud-group">
-        <div class="coin-badge">💰 ${state.budget}</div>
-        <div class="round-badge">第 ${state.round}/${state.maxRounds} 季 · 🏆${state.wins}胜</div>
+        <div class="coin-badge">${ico("coin")} ${state.budget}</div>
+        <div class="round-badge">第 ${state.round}/${state.maxRounds} 季 · ${ico("trophy")} ${state.wins}胜</div>
       </div>
       <div class="hud-group">
-        <button class="btn" id="btn-recipes">🎓 晋升表</button>
-        <button class="btn" id="btn-reset">🔄 重开</button>
+        <button class="btn" id="btn-recipes">${ico("book")} 晋升表</button>
+        <button class="btn" id="btn-reset">${ico("refresh")} 重开</button>
       </div>
     </header>
   `;
@@ -248,7 +249,7 @@ function renderPlacedCards(units, options = {}) {
 
       const slotsDots = Array.from({ length: item.slots || 0 }, (_, idx) => {
         const sid = u.sockets?.[idx];
-        return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}">${sid ? "⚡" : ""}</span>`;
+        return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}">${sid ? ico("bolt") : ""}</span>`;
       }).join("");
 
       return `
@@ -290,13 +291,13 @@ function renderPrep() {
           <div class="rc-title" style="background:${meta.color}">${item.name}</div>
           <div class="rc-art-box">
             ${getItemArtHtml(item.id)}
-            <div class="rc-cost-tag">💰${item.cost}</div>
-            <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">🔍</button>
+            <div class="rc-cost-tag">${ico("coin")} ${item.cost}</div>
+            <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">${ico("zoom")}</button>
           </div>
           <div class="rc-size-tag">${item.sizeLabel}${item.cd ? ` · ${item.cd}秒` : ""}</div>
           <div class="rc-desc">${item.desc}</div>
           <div class="rc-actions">
-            <button class="btn" data-lock-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.locked ? "🔒" : "🔓"}</button>
+            <button class="btn" data-lock-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.locked ? ico("lock") : ico("unlock")}</button>
             <button class="btn btn-gold" data-buy-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.sold ? "已招" : "录用"}</button>
           </div>
         </div>
@@ -343,23 +344,23 @@ function renderPrep() {
       }
       <div class="shop-cards-row">${shopHtml}</div>
       <div class="shop-controls">
-        <button class="btn" id="btn-reroll">🔄 刷新简历 (💰1)</button>
-        <button class="btn btn-red" id="btn-fight" style="font-size:14px;padding:7px 16px;">⚔️ 开始部门交锋</button>
+        <button class="btn" id="btn-reroll">${ico("refresh")} 刷新简历 (${ico("coin")} 1)</button>
+        <button class="btn btn-red" id="btn-fight" style="font-size:14px;padding:7px 16px;">${ico("sword")} 开始部门交锋</button>
       </div>
     </section>
 
     <section class="lower-stage">
       <div class="board-toolbar">
-        <button class="btn ${expandMode ? "btn-gold" : ""}" id="btn-expand">📐 扩建工位 (💰${state.expandCost})</button>
+        <button class="btn ${expandMode ? "btn-gold" : ""}" id="btn-expand">${ico("expand")} 扩建工位 (${ico("coin")} ${state.expandCost})</button>
         <div style="display:flex;gap:6px;">
           ${
             selInfo && selInfo.item.kind === "colleague"
-              ? `<button class="btn" id="btn-rotate">🔄 旋转 (R)</button>`
+              ? `<button class="btn" id="btn-rotate">${ico("rotate")} 旋转 (R)</button>`
               : ""
           }
           ${
             selInfo
-              ? `<button class="btn btn-red" id="btn-sell">💼 跳槽 (+💰${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
+              ? `<button class="btn btn-red" id="btn-sell">${ico("sell")} 跳槽 (+${ico("coin")} ${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
               : ""
           }
         </div>
@@ -375,7 +376,7 @@ function renderPrep() {
       <div class="hp-bar-wrap">
         <div class="hp-bar" id="player-hp-bar">
           <div class="hp-fill" style="width:100%"></div>
-          <div class="hp-text">❤️ 心态值 ${state.hp}</div>
+          <div class="hp-text">${ico("heart")} 心态值 ${state.hp}</div>
         </div>
       </div>
     </section>
@@ -384,10 +385,10 @@ function renderPrep() {
       <div class="boss-portrait">${getItemArtHtml("intern")}</div>
       <div style="flex:1;">
         <div style="font-weight:900;font-size:13px;">我方部门主管</div>
-        <div style="font-size:11px;color:#cbd5e1;">容错警告：${"❤️".repeat(Math.max(0, state.lives))}</div>
+        <div style="font-size:11px;color:#cbd5e1;">容错警告：${Array.from({ length: Math.max(0, state.lives) }, () => ico("heart")).join("")}</div>
       </div>
         <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
-        ${selInfo ? `选中：${selInfo.item.name}` : "长按卡面或点🔍可放大详情"}
+        ${selInfo ? `选中：${selInfo.item.name}` : `长按卡面或点 ${ico("zoom")} 可放大详情`}
       </div>
     </footer>
     ${renderZoomModal()}
@@ -456,11 +457,11 @@ function renderBattleMarkup() {
 
   const statusHtml = (side) => `
     <div class="status-pills">
-      ${side.shield > 0 ? `<span class="st-tag">🛡️护盾 ${side.shield}</span>` : ""}
-      ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">🍳黑锅 ${side.poison}</span>` : ""}
-      ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">🥧画饼 ${side.pie}</span>` : ""}
-      ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">🐟摸鱼 ${side.slack}</span>` : ""}
-      ${side.pua > 0 ? `<span class="st-tag" style="color:#c084fc;">💢PUA</span>` : ""}
+      ${side.shield > 0 ? `<span class="st-tag">${ico("shield")} 护盾 ${side.shield}</span>` : ""}
+      ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">${ico("pan")} 黑锅 ${side.poison}</span>` : ""}
+      ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">${ico("pie")} 画饼 ${side.pie}</span>` : ""}
+      ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">${ico("fish")} 摸鱼 ${side.slack}</span>` : ""}
+      ${side.pua > 0 ? `<span class="st-tag" style="color:#c084fc;">${ico("pua")} PUA</span>` : ""}
     </div>
   `;
 
@@ -506,8 +507,8 @@ function renderBattleMarkup() {
                   ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-bottom:8px;">${
                       state.lives > 0 ? "🏆 熬过 8 季，成为职场传奇！" : "💼 部门全员离职，本局结束！"
                     }</div>
-                    <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">🔄 再开一局</button>`
-                  : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">➡️ 进入第 ${state.round} 季（领预算招人）</button>`
+                    <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">${ico("refresh")} 再开一局</button>`
+                  : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">${ico("next")} 进入第 ${state.round} 季（领预算招人）</button>`
               }
             </div>`
           : ""
