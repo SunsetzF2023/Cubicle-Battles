@@ -23,6 +23,7 @@ import {
   movePlaced,
   placeFromBench,
   rerollShop,
+  returnToBench,
   saveRun,
   sellUnit,
   socketPeripheral,
@@ -369,7 +370,7 @@ function renderPrep() {
         ${renderPlacedCards(state.placed, { isBattle: false, selInfo, isSocketing })}
       </div>
 
-      <div class="bench-bar">${benchHtml}</div>
+      <div class="bench-bar" id="bench-bar">${benchHtml}</div>
 
       <div class="hp-bar-wrap">
         <div class="hp-bar" id="player-hp-bar">
@@ -402,7 +403,7 @@ const KEYWORD_GLOSSARY = [
   { match: /摸鱼/, title: "🐟 摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
   { match: /画饼/, title: "🥧 画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
   { match: /⭐/, title: "⭐ 星标工位", desc: "代表人际/汇报辐射格，在工位上选中同事可高亮查看对应格子。" },
-  { match: /镶嵌|外设/, title: "⚡ 外设插槽", desc: "选中候补席外设后，直接点击已上阵同事即可装配并永久强化。" },
+  { match: /镶嵌|外设/, title: "⚡ 外设插槽", desc: "选中或拖放候补席外设到已上阵同事身上即可装配强化；注意：一旦镶嵌无法抠除或拆下！" },
 ];
 
 function renderZoomModal() {
@@ -698,6 +699,14 @@ function render() {
     document.querySelectorAll(".unit-card.socket-target").forEach((c) => {
       c.classList.remove("socket-target");
     });
+    document.getElementById("bench-bar")?.classList.remove("drop-bench");
+  };
+
+  const isOverBench = (clientX, clientY) => {
+    const benchEl = document.getElementById("bench-bar");
+    if (!benchEl) return false;
+    const r = benchEl.getBoundingClientRect();
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
   };
 
   const getGridTargetAt = (clientX, clientY) => {
@@ -761,6 +770,8 @@ function render() {
             const targetEl = document.querySelector(`[data-placed-uid="${targetUid}"] .unit-card`);
             targetEl?.classList.add("socket-target");
           }
+        } else if (payload.source === "placed" && isOverBench(ev.clientX, ev.clientY)) {
+          document.getElementById("bench-bar")?.classList.add("drop-bench");
         } else {
           const cell = getGridTargetAt(ev.clientX, ev.clientY);
           if (cell) {
@@ -803,12 +814,20 @@ function render() {
             const res = socketPeripheral(state, activeDrag.uid, targetUid);
             if (!res.ok) showToast(res.reason);
             else {
-              showToast(`已为同事装配【${item.name}】！`);
+              showToast(`已为同事装配【${item.name}】（已锁定，不可抠除）！`);
               selected = null;
               saveRun(state);
             }
             render();
           }
+        } else if (activeDrag.source === "placed" && isOverBench(ev.clientX, ev.clientY)) {
+          const res = returnToBench(state, activeDrag.uid);
+          if (res.ok) {
+            showToast(`已将【${item.name}】调回候补席`);
+            selected = null;
+            saveRun(state);
+          }
+          render();
         } else {
           const cell = getGridTargetAt(ev.clientX, ev.clientY);
           if (cell) {
@@ -861,7 +880,7 @@ function render() {
         const res = socketPeripheral(state, selInfo.uid, uid);
         if (!res.ok) showToast(res.reason);
         else {
-          showToast(`已为同事装配【${selInfo.item.name}】！`);
+          showToast(`已为同事装配【${selInfo.item.name}】（已锁定，不可抠除）！`);
           selected = null;
           saveRun(state);
         }

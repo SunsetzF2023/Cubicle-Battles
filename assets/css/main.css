@@ -603,6 +603,12 @@ body {
   min-height: 54px;
 }
 
+.bench-bar.drop-bench {
+  border-color: #facc15;
+  background: #2e2518;
+  box-shadow: inset 0 0 0 2px #facc15;
+}
+
 .bench-chip {
   flex-shrink: 0;
   background: var(--parchment);

@@ -142,6 +142,14 @@ export function movePlaced(state, uid, x, y, rot = 0) {
   return { ok: true };
 }
 
+export function returnToBench(state, uid) {
+  const idx = state.placed.findIndex((p) => p.uid === uid);
+  if (idx === -1) return { ok: false, reason: "未找到该同事" };
+  const [u] = state.placed.splice(idx, 1);
+  state.bench.push({ uid: u.uid, itemId: u.itemId, sockets: u.sockets || [] });
+  return { ok: true };
+}
+
 export function socketPeripheral(state, benchUid, targetUid) {
   const idx = state.bench.findIndex((b) => b.uid === benchUid);
   if (idx === -1) return { ok: false, reason: "外设不在备选区" };

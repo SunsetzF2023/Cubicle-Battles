@@ -15,6 +15,7 @@ import {
   expandCell,
   movePlaced,
   placeFromBench,
+  returnToBench,
   socketPeripheral,
 } from "../src/core/state.js";
 
@@ -82,8 +83,12 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(socketPeripheral(state, "coffee1", state.placed[0].uid).ok).toBe(true);
     expect(state.placed[0].sockets).toEqual(["iced_americano"]);
 
-    // Move works
+    // Move works & return to bench preserves sockets
     expect(movePlaced(state, "cooker1", 2, 1, 0).ok).toBe(true);
+    expect(returnToBench(state, state.placed[0].uid).ok).toBe(true);
+    const returned = state.bench.find((b) => b.itemId === "intern");
+    expect(returned.sockets).toEqual(["iced_americano"]);
+    expect(placeFromBench(state, returned.uid, 1, 1, 0).ok).toBe(true);
 
     // Advance after battle triggers fusion intern + pressure_cooker -> fullstack_horse
     const { fused } = advanceAfterBattle(state, true, () => 0.2);
