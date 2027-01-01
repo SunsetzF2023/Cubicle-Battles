@@ -55,7 +55,7 @@ export function createNewRun(rng = Math.random, heroId = "teg") {
     wins: 0,
     unlockedCells: Array.from(unlocked),
     placed: [
-      { uid: nextUid("init"), itemId: hero.startUnit, x: 1, y: 1, rot: 0, sockets: [] },
+      { uid: nextUid("init"), itemId: hero.startUnit, x: 1, y: 1, rot: 0, tier: 1, sockets: [] },
     ],
     bench: [], // { uid, itemId, sockets }
     shop: rollShopOffers(1, 3, rng, hero.id),
@@ -149,9 +149,23 @@ export function buyOffer(state, offerId) {
   off.sold = true;
   off.locked = false;
 
-  const newUnit = { uid: nextUid("item"), itemId: item.id, sockets: [] };
+  // Same-name automatic merge upgrade (Lv.1 -> Lv.5 MAX!) for colleagues
+  if (item.kind === "colleague") {
+    const existingPlaced = state.placed.find((u) => u.itemId === item.id && (u.tier || 1) < 5);
+    if (existingPlaced) {
+      existingPlaced.tier = Math.min(5, (existingPlaced.tier || 1) + 1);
+      return { ok: true, upgraded: true, unit: existingPlaced, tier: existingPlaced.tier };
+    }
+    const existingBench = state.bench.find((b) => b.itemId === item.id && (b.tier || 1) < 5);
+    if (existingBench) {
+      existingBench.tier = Math.min(5, (existingBench.tier || 1) + 1);
+      return { ok: true, upgraded: true, unit: existingBench, tier: existingBench.tier };
+    }
+  }
+
+  const newUnit = { uid: nextUid("item"), itemId: item.id, tier: 1, sockets: [] };
   state.bench.push(newUnit);
-  return { ok: true, unit: newUnit };
+  return { ok: true, upgraded: false, unit: newUnit, tier: 1 };
 }
 
 export function toggleLockOffer(state, offerId) {
@@ -194,7 +208,7 @@ export function placeFromBench(state, uid, x, y, rot = 0) {
     return { ok: false, reason: "工位空间不足或未解锁！" };
   }
   state.bench.splice(idx, 1);
-  state.placed.push({ uid: b.uid, itemId: b.itemId, x, y, rot, sockets: b.sockets || [] });
+  state.placed.push({ uid: b.uid, itemId: b.itemId, x, y, rot, tier: b.tier || 1, sockets: b.sockets || [] });
   return { ok: true };
 }
 
@@ -215,7 +229,7 @@ export function returnToBench(state, uid) {
   const idx = state.placed.findIndex((p) => p.uid === uid);
   if (idx === -1) return { ok: false, reason: "未找到该同事" };
   const [u] = state.placed.splice(idx, 1);
-  state.bench.push({ uid: u.uid, itemId: u.itemId, sockets: u.sockets || [] });
+  state.bench.push({ uid: u.uid, itemId: u.itemId, tier: u.tier || 1, sockets: u.sockets || [] });
   return { ok: true };
 }
 

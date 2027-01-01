@@ -1,6 +1,6 @@
 // Pure ES6 auto-battle engine (zero DOM dependencies)
 // Supports heal, lifesteal, regen, poison, PUA, slack, pie, hero passives & department synergies
-import { ITEMS } from "../data/items.js";
+import { ITEMS, getTierMult } from "../data/items.js";
 import { DEPT_SYNERGIES } from "../data/heroes.js";
 import { POLICIES } from "../data/events.js";
 import { getStarNeighbors } from "./grid.js";
@@ -93,6 +93,8 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null,
       sock,
       neighborUids: neighbors.map((n) => n.uid),
       baseCd,
+      tier: u.tier || 1,
+      tierMult: getTierMult(u.tier || 1),
       timer: 0,
       triggers: 0,
       dmgDealt: 0,
@@ -307,16 +309,20 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           actor.triggers += 1;
 
           const eff = actor.def.effect || {};
+          const tm = actor.tierMult || 1;
           const nCount = actor.neighborCount || 0;
           const baseDmg =
-            (eff.dmg || 0) +
+            Math.round((eff.dmg || 0) * tm) +
             actor.sock.flatDmg +
             (actor.bonusDmg || 0) +
             (eff.starDmgPerNeighbor ? eff.starDmgPerNeighbor * nCount : 0);
           const dmg = baseDmg > 0 ? Math.round((baseDmg + self.flatDmgBonus) * self.soloDmgMult) : 0;
-          const rawShield = (eff.shield || 0) + actor.sock.flatShield + (eff.starShieldPerNeighbor ? eff.starShieldPerNeighbor * nCount : 0);
+          const rawShield =
+            Math.round((eff.shield || 0) * tm) +
+            actor.sock.flatShield +
+            (eff.starShieldPerNeighbor ? eff.starShieldPerNeighbor * nCount : 0);
           const shield = rawShield > 0 ? Math.round(rawShield * self.shieldMult) : 0;
-          const rawHeal = (eff.heal || 0) + (eff.starHealPerNeighbor ? eff.starHealPerNeighbor * nCount : 0);
+          const rawHeal = Math.round((eff.heal || 0) * tm) + (eff.starHealPerNeighbor ? eff.starHealPerNeighbor * nCount : 0);
           let healedTotal = 0;
 
           if (shield > 0) {
@@ -343,7 +349,9 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           if (eff.regen) {
             self.regen += eff.regen;
           }
-          const poisonTotal = (eff.poison || 0) + (eff.starPoisonPerNeighbor && nCount > 0 ? eff.starPoisonPerNeighbor * Math.min(2, nCount) : 0);
+          const poisonTotal =
+            Math.round((eff.poison || 0) * tm) +
+            (eff.starPoisonPerNeighbor && nCount > 0 ? eff.starPoisonPerNeighbor * Math.min(2, nCount) : 0);
           if (poisonTotal > 0) {
             foe.poison += poisonTotal;
           }

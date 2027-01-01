@@ -1,5 +1,5 @@
 import "../assets/css/main.css";
-import { ITEMS, RARITY_META, RECIPES } from "./data/items.js";
+import { ITEMS, RARITY_META, RECIPES, TIER_LABELS, getScaledDesc } from "./data/items.js";
 import { getEnemyForRound } from "./data/enemies.js";
 import { POLICIES, STORY_EVENTS, resolveEnding } from "./data/events.js";
 import { HEROES, getHeroById } from "./data/heroes.js";
@@ -46,6 +46,7 @@ let selected = null; // { source: 'bench' | 'placed', uid, rot }
 let expandMode = false;
 let showCodex = false;
 let zoomItemId = null;
+let zoomTier = 1;
 let zoomSockets = [];
 let battleSpeed = 1.6;
 let phase = "prep"; // 'prep' | 'battle'
@@ -456,13 +457,16 @@ function renderPlacedCards(units, options = {}) {
 
       const hasStars = (item.stars?.length || 0) > 0;
       const litCount = hasStars ? getStarNeighbors(units, u).length : 0;
+      const tier = Math.max(1, Math.min(5, u.tier || 1));
 
       return `
         <div class="placed-unit"
           ${isBattle ? `data-battle-uid="${u.uid}"` : `data-placed-uid="${u.uid}"`}
           style="left:calc(${u.x} * (var(--cell-size) + ${gap}px) + ${pad}px); top:calc(${u.y} * (var(--cell-size) + ${gap}px) + ${pad}px); width:calc(${w} * var(--cell-size) + ${(w - 1) * gap}px); height:calc(${h} * var(--cell-size) + ${(h - 1) * gap}px);">
-          <div class="unit-card rar-${item.rarity} ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}">
+          <div class="unit-card tier-${tier} ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}">
             ${getItemArtHtml(item.id)}
+            ${tier >= 2 ? `<div class="holo-sheen"></div>` : ""}
+            ${tier >= 2 ? `<div class="unit-lv-badge lv-${tier}">${tier === 5 ? "MAX" : `Lv.${tier}`}</div>` : ""}
             <div class="unit-cd-gem">${item.cd}s</div>
             <div class="unit-sockets">${slotsDots}</div>
             ${
@@ -495,11 +499,16 @@ function renderPrep() {
     .map((off) => {
       const item = ITEMS[off.itemId];
       const meta = RARITY_META[item.rarity];
+      const canMerge =
+        item.kind === "colleague" &&
+        (state.placed.some((u) => u.itemId === item.id && (u.tier || 1) < 5) ||
+          state.bench.some((b) => b.itemId === item.id && (b.tier || 1) < 5));
       return `
         <div class="recruit-card ${off.sold ? "sold" : ""}">
           <div class="rc-title" style="background:${meta.color}">${item.name}</div>
           <div class="rc-art-box">
             ${getItemArtHtml(item.id)}
+            ${canMerge && !off.sold ? `<div class="rc-merge-tag">▲ 升阶</div>` : ""}
             <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">${ico("zoom")}</button>
           </div>
           <div class="rc-size-tag">${item.dept || "通用"} · ${item.sizeLabel}</div>
@@ -774,36 +783,51 @@ function renderZoomModal() {
   const item = ITEMS[zoomItemId];
   if (!item) return "";
   const meta = RARITY_META[item.rarity];
-  const textToScan = `${item.desc} ${item.energyCost ? "精力" : ""} ${item.stars?.length ? "⭐" : ""}`;
+  const tier = item.kind === "colleague" ? Math.max(1, Math.min(5, zoomTier || 1)) : 1;
+  const scaledDesc = getScaledDesc(item, tier);
+  const textToScan = `${scaledDesc} ${item.energyCost ? "精力" : ""} ${item.stars?.length ? "⭐" : ""}`;
   const matchedTerms = KEYWORD_GLOSSARY.filter((k) => k.match.test(textToScan));
   return `
     <div class="zoom-backdrop" id="zoom-backdrop">
-      <div class="zoom-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:16px;">${item.name}</strong>
-          <span style="background:${meta.bg};color:${meta.color};border:1.5px solid #000;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:900;">${meta.label} · ${item.sizeLabel}</span>
+      <div class="zoom-card tier-${tier}" style="position:relative;overflow:hidden;">
+        ${tier >= 2 ? `<div class="holo-sheen"></div>` : ""}
+        <div style="display:flex;justify-content:space-between;align-items:center;position:relative;z-index:4;">
+          <strong style="font-size:16px;">${item.name} ${item.kind === "colleague" ? `<small style="color:#fde047;">${TIER_LABELS[tier]}</small>` : ""}</strong>
+          <span style="background:${meta.bg};color:${meta.color};border:1px solid #000;border-radius:4px;padding:1px 6px;font-size:10.5px;font-weight:900;">${item.dept} · ${item.sizeLabel}</span>
         </div>
-        <div class="zoom-art">${getItemArtHtml(item.id)}</div>
-        <div style="font-size:12px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+        ${
+          item.kind === "colleague"
+            ? `<div class="tier-tabs" style="position:relative;z-index:4;">
+                ${[1, 2, 3, 4, 5]
+                  .map(
+                    (lv) =>
+                      `<button class="tier-tab ${lv === tier ? "active" : ""}" data-zoom-tier="${lv}">${lv === 5 ? "MAX彩" : `Lv.${lv}`}</button>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+        <div class="zoom-art" style="position:relative;z-index:4;">${getItemArtHtml(item.id)}</div>
+        <div style="font-size:12px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:8px;position:relative;z-index:4;">
           <span>${ico("coin")} 预算 ${item.cost}</span>
           ${item.cd ? `<span>CD ${item.cd}秒</span>` : ""}
           ${item.energyCost ? `<span>${ico("bolt")} 耗精力 ${item.energyCost}</span>` : ""}
         </div>
-        <div style="font-size:12px;line-height:1.45;">${highlightDesc(item.desc)}</div>
+        <div style="font-size:12px;line-height:1.45;position:relative;z-index:4;">${highlightDesc(scaledDesc)}</div>
         ${
           zoomSockets.length
-            ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#1d4ed8;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}（不可抠除）</div>`
+            ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#7dd3fc;position:relative;z-index:4;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}（不可抠除）</div>`
             : ""
         }
         ${
           matchedTerms.length
-            ? `<div class="zoom-glossary">
+            ? `<div class="zoom-glossary" style="position:relative;z-index:4;">
                 <strong style="color:#f8fafc;">词条解释：</strong>
                 ${matchedTerms.map((t) => `<div><strong>${t.title}</strong>：${t.desc}</div>`).join("")}
               </div>`
             : ""
         }
-        <button class="btn btn-gold" id="btn-close-zoom" style="width:100%;margin-top:10px;">关闭</button>
+        <button class="btn btn-gold" id="btn-close-zoom" style="width:100%;margin-top:10px;position:relative;z-index:4;">关闭</button>
       </div>
     </div>
   `;
@@ -942,7 +966,17 @@ function bindModals() {
     el.addEventListener("click", () => {
       SFX.tap();
       zoomItemId = el.dataset.codexId;
+      zoomTier = 1;
       zoomSockets = [];
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-zoom-tier]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      SFX.tap();
+      zoomTier = Number(btn.dataset.zoomTier);
       render();
     });
   });
@@ -1042,6 +1076,7 @@ function render() {
       e.stopPropagation();
       SFX.tap();
       zoomItemId = btn.dataset.zoomId;
+      zoomTier = 1;
       zoomSockets = [];
       render();
     });
@@ -1070,6 +1105,7 @@ function render() {
         if (t) {
           SFX.tap();
           zoomItemId = t.itemId;
+          zoomTier = t.tier || 1;
           zoomSockets = t.sockets || [];
           render();
         }
@@ -1102,8 +1138,14 @@ function render() {
         showToast(res.reason);
         return;
       }
-      SFX.coin();
-      selected = { source: "bench", uid: res.unit.uid, rot: 0 };
+      if (res.upgraded) {
+        SFX.fuse();
+        showToast(`同名晋升！【${ITEMS[res.unit.itemId].name}】升至 ${TIER_LABELS[res.tier]}！`);
+        selected = null;
+      } else {
+        SFX.coin();
+        selected = { source: "bench", uid: res.unit.uid, rot: 0 };
+      }
       expandMode = false;
       saveRun(state);
       render();

@@ -1,5 +1,22 @@
 // Pure ES6 data definitions for Colleagues (35 total), Peripherals, Department tags, and Recipes
 
+export const TIER_MULTS = [1, 1, 1.6, 2.3, 3.2, 4.5];
+export const TIER_LABELS = ["", "Lv.1 绿", "Lv.2 蓝", "Lv.3 紫", "Lv.4 金", "MAX 七彩"];
+
+export function getTierMult(tier = 1) {
+  const t = Math.max(1, Math.min(5, tier || 1));
+  return TIER_MULTS[t];
+}
+
+export function getScaledDesc(item, tier = 1) {
+  if (!item || item.kind !== "colleague" || tier <= 1) return item?.desc || "";
+  const mult = getTierMult(tier);
+  return item.desc.replace(/(\d+)(\s*(?:点|层))/g, (_m, n, unit) => {
+    const val = Math.max(1, Math.round(Number(n) * mult));
+    return `${val}${unit}`;
+  });
+}
+
 export const RARITY_META = {
   common: { label: "普通", color: "#64748b", bg: "#f1f5f9" },
   rare: { label: "稀有", color: "#2563eb", bg: "#dbeafe" },

@@ -11,6 +11,7 @@ import { ITEMS } from "../src/data/items.js";
 import { simulateBattle } from "../src/core/battle.js";
 import {
   advanceAfterBattle,
+  buyOffer,
   chooseRouteNode,
   createNewRun,
   expandCell,
@@ -186,5 +187,16 @@ describe("State, Expansion, Socketing & Battle", () => {
       () => 0.5
     );
     expect(linked.duration).toBeLessThan(solo.duration);
+  });
+
+  it("auto-merges duplicate colleagues from Lv.1 up to Lv.5 MAX", () => {
+    const state = createNewRun(() => 0.1, "teg");
+    state.budget = 50;
+    const initId = state.placed[0].itemId; // intern
+    state.shop = [{ offerId: "o1", itemId: initId, locked: false, sold: false }];
+    const r = buyOffer(state, "o1");
+    expect(r.ok).toBe(true);
+    expect(r.upgraded).toBe(true);
+    expect(state.placed[0].tier).toBe(2);
   });
 });

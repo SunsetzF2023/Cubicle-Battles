@@ -1,4 +1,4 @@
-// Pure ES6 BG-filtered & round-tiered Shop generation
+// Pure ES6 BG-filtered & balanced round-tiered Shop generation (with anti-duplicate pass)
 import { SHOP_POOL } from "../data/items.js";
 import { getHeroById } from "../data/heroes.js";
 
@@ -9,24 +9,36 @@ export function getShopPoolForHero(heroId = "teg") {
 }
 
 function getTierWeights(round) {
-  if (round <= 2) return [
-    { rarity: "common", w: 0.75 },
-    { rarity: "rare", w: 0.25 },
-  ];
-  if (round <= 4) return [
-    { rarity: "common", w: 0.42 },
-    { rarity: "rare", w: 0.35 },
-    { rarity: "epic", w: 0.23 },
-  ];
+  if (round <= 2) {
+    return [
+      { rarity: "common", w: 0.88 },
+      { rarity: "rare", w: 0.12 },
+    ];
+  }
+  if (round <= 4) {
+    return [
+      { rarity: "common", w: 0.65 },
+      { rarity: "rare", w: 0.27 },
+      { rarity: "epic", w: 0.08 },
+    ];
+  }
+  if (round <= 6) {
+    return [
+      { rarity: "common", w: 0.45 },
+      { rarity: "rare", w: 0.35 },
+      { rarity: "epic", w: 0.16 },
+      { rarity: "legendary", w: 0.04 },
+    ];
+  }
   return [
-    { rarity: "common", w: 0.18 },
-    { rarity: "rare", w: 0.32 },
-    { rarity: "epic", w: 0.32 },
-    { rarity: "legendary", w: 0.18 },
+    { rarity: "common", w: 0.30 },
+    { rarity: "rare", w: 0.35 },
+    { rarity: "epic", w: 0.25 },
+    { rarity: "legendary", w: 0.10 },
   ];
 }
 
-function pickFromTieredPool(pool, round, rng) {
+function pickFromTieredPool(pool, round, rng, excludeIds = new Set()) {
   const weights = getTierWeights(round);
   const roll = rng();
   let acc = 0;
@@ -38,16 +50,19 @@ function pickFromTieredPool(pool, round, rng) {
       break;
     }
   }
-  const bucket = pool.filter((item) => item.rarity === chosenRarity);
-  const target = bucket.length > 0 ? bucket : pool;
-  return target[Math.floor(rng() * target.length)];
+  let bucket = pool.filter((item) => item.rarity === chosenRarity && !excludeIds.has(item.id));
+  if (bucket.length === 0) bucket = pool.filter((item) => !excludeIds.has(item.id));
+  if (bucket.length === 0) bucket = pool;
+  return bucket[Math.floor(rng() * bucket.length)];
 }
 
 export function rollShopOffers(round = 1, count = 3, rng = Math.random, heroId = "teg") {
   const pool = getShopPoolForHero(heroId);
+  const used = new Set();
   const offers = [];
   for (let i = 0; i < count; i++) {
-    const pick = pickFromTieredPool(pool, round, rng);
+    const pick = pickFromTieredPool(pool, round, rng, used);
+    used.add(pick.id);
     offers.push({
       offerId: `off_${Date.now()}_${i}_${Math.floor(rng() * 10000)}`,
       itemId: pick.id,
@@ -60,9 +75,11 @@ export function rollShopOffers(round = 1, count = 3, rng = Math.random, heroId =
 
 export function refreshShopOffers(currentOffers, round = 1, rng = Math.random, heroId = "teg") {
   const pool = getShopPoolForHero(heroId);
+  const used = new Set(currentOffers.filter((o) => o.locked && !o.sold).map((o) => o.itemId));
   return currentOffers.map((off, i) => {
     if (off.locked && !off.sold) return off;
-    const pick = pickFromTieredPool(pool, round, rng);
+    const pick = pickFromTieredPool(pool, round, rng, used);
+    used.add(pick.id);
     return {
       offerId: `off_${Date.now()}_${i}_${Math.floor(rng() * 10000)}`,
       itemId: pick.id,
