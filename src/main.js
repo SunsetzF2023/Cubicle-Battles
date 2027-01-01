@@ -255,7 +255,7 @@ function applyBattleFrameToDom(frame, simTime) {
     const stEl = document.getElementById(`${prefix}-status`);
     if (hpFill) hpFill.style.width = `${Math.max(0, (side.hp / side.maxHp) * 100)}%`;
     if (hpText) {
-      hpText.textContent = `${side.hp} / ${side.maxHp}${side.shield > 0 ? ` (+盾${side.shield})` : ""}`;
+      hpText.textContent = `心态值(HP) ${side.hp}/${side.maxHp}${side.shield > 0 ? ` (+盾${side.shield})` : ""}`;
     }
     if (enFill) enFill.style.width = `${Math.max(0, (side.energy / side.maxEnergy) * 100)}%`;
     if (stEl) stEl.innerHTML = buildStatusPillsHtml(side);
@@ -544,7 +544,7 @@ function renderPrep() {
       <div class="hp-bar-wrap">
         <div class="hp-bar" id="player-hp-bar">
           <div class="hp-fill" style="width:100%"></div>
-          <div class="hp-text">${ico("heart")} 心态值 ${state.hp}</div>
+          <div class="hp-text">${ico("heart")} 心态值 (HP) ${state.hp}</div>
         </div>
       </div>
     </section>
@@ -565,9 +565,9 @@ function renderPrep() {
 
 const KEYWORD_GLOSSARY = [
   { match: /精力|发量/, title: "发量精力", desc: "部门共用精力，战斗中每秒自然恢复；高耗能同事触发技能需消耗精力，不足时会卡壳。" },
-  { match: /护盾/, title: "业绩护盾", desc: "优先抵消敌方造成的精神内耗伤害，保护部门心态值。" },
-  { match: /内耗/, title: "精神内耗", desc: "直接伤害，先扣护盾再扣心态值（心态归零即全员离职判负）。" },
-  { match: /黑锅/, title: "黑锅", desc: "持续伤害状态，每层每秒扣减 1 点心态值，可无限叠加。" },
+  { match: /护盾/, title: "业绩护盾", desc: "优先抵消敌方造成的精神内耗伤害，保护部门心态值 (HP)。" },
+  { match: /内耗/, title: "精神内耗", desc: "直接伤害，先扣护盾再扣心态值 (HP)（归零即全员离职判负）。" },
+  { match: /黑锅/, title: "黑锅", desc: "持续伤害状态，每层每秒扣减 1 点心态值 (HP)，可无限叠加。" },
   { match: /PUA/, title: "PUA", desc: "降速状态，使对方部门全员技能冷却（CD）恢复速度降低 25%。" },
   { match: /摸鱼/, title: "摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
   { match: /画饼/, title: "画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
