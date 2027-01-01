@@ -16,6 +16,7 @@ import {
   expandCell,
   movePlaced,
   placeFromBench,
+  resolveStoryChoice,
   returnToBench,
   socketPeripheral,
 } from "../src/core/state.js";
@@ -96,11 +97,13 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(chooseRouteNode(state, state.routeChoices[0], () => 0.1).ok).toBe(true);
     expect(state.routeChoices).toBeNull();
 
-    // Advance after battle triggers fusion intern + pressure_cooker -> fullstack_horse
+    // Advance after battle to round 2 triggers a branching corporate story event
     const { fused } = advanceAfterBattle(state, true, () => 0.2);
     expect(fused.length).toBe(1);
     expect(state.placed.some((u) => u.itemId === "fullstack_horse")).toBe(true);
-    expect(state.routeChoices.length).toBe(2);
+    expect(state.activeStoryEventId).toBeTruthy();
+    expect(resolveStoryChoice(state, 0, () => 0.2).ok).toBe(true);
+    expect(state.activeStoryEventId).toBeNull();
   });
 
   it("simulates a complete deterministic battle", () => {

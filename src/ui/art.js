@@ -18,6 +18,12 @@ const ART_ALIAS = {
   zen_wellness: "slacker",
   security_uncle: "outsource_team",
   pr_firefighter: "old_fox",
+  ops_guardian: "fullstack_horse",
+  ceo_secretary: "parachute_exec",
+  ethics_auditor: "office_emperor",
+  support_hero: "taichi_master",
+  exec_assistant: "hrbp",
+  hr_terminator: "hrbp",
 };
 
 export function getItemArtHtml(itemId, cls = "card-art-img") {
@@ -69,6 +75,12 @@ const PROJ_MAP = {
   old_fox: "pan",
   outsource_team: "folder",
   office_emperor: "pie",
+  ops_guardian: "keyboard",
+  ceo_secretary: "pie",
+  ethics_auditor: "pan",
+  support_hero: "boba",
+  exec_assistant: "folder",
+  hr_terminator: "paper",
 };
 
 export function getProjectileSvg(itemId) {

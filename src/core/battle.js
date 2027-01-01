@@ -2,6 +2,7 @@
 // Supports heal, lifesteal, regen, poison, PUA, slack, pie, hero passives & department synergies
 import { ITEMS } from "../data/items.js";
 import { DEPT_SYNERGIES } from "../data/heroes.js";
+import { POLICIES } from "../data/events.js";
 import { getStarNeighbors } from "./grid.js";
 
 export const BASE_MAX_ENERGY = 20;
@@ -40,8 +41,17 @@ function computeSocketBonuses(unit) {
   return bonuses;
 }
 
-function createTeamState(name, maxHp, placedUnits, event = null, passive = null) {
+function createTeamState(name, maxHp, placedUnits, event = null, passive = null, policyIds = []) {
   const synergies = computeActiveSynergies(placedUnits);
+  const policies = (policyIds || []).map((id) => POLICIES[id]).filter(Boolean);
+  const polCdMult = policies.reduce((m, p) => m * (p.mod.cdMult || 1), 1);
+  const polFlatDmg = policies.reduce((s, p) => s + (p.mod.flatDmg || 0), 0);
+  const polStartPie = policies.reduce((s, p) => s + (p.mod.startPie || 0), 0);
+  const polLifesteal = policies.reduce((s, p) => s + (p.mod.globalLifesteal || 0), 0);
+  const polHealToShield = policies.reduce((s, p) => s + (p.mod.healToShield || 0), 0);
+  const polEmergencyPct = policies.reduce((s, p) => s + (p.mod.emergencyShieldPct || 0), 0);
+  const hasSoloPolicy = policies.some((p) => p.mod.soloDmgMult);
+
   const synFlatDmg = synergies.reduce((sum, s) => sum + (s.bonus.flatDmgAll || 0), 0);
   const synCdMult = synergies.reduce((m, s) => m * (s.bonus.cdMultAll || 1), 1);
   const synShieldAdd = synergies.reduce((sum, s) => sum + (s.bonus.shieldMultAdd || 0), 0);
@@ -62,7 +72,7 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
     extraRegen += sock.energyRegen;
     const neighbors = getStarNeighbors(placedUnits, u);
 
-    let cdMult = sock.cdMult * (event?.cdMult || 1) * synCdMult;
+    let cdMult = sock.cdMult * (event?.cdMult || 1) * synCdMult * polCdMult;
     if (def.effect?.starCdBonus) {
       const hasSenior = neighbors.some((n) => {
         const nd = ITEMS[n.itemId];
@@ -88,11 +98,14 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
       dmgDealt: 0,
       shieldGiven: 0,
       healed: 0,
+      bonusDmg: 0,
       neighborCount: neighbors.length,
     };
   });
 
-  const startPie = (passive?.startPie || 0) + synStartPie;
+  const dmgActorCount = actors.filter((a) => (a.def.effect?.dmg || 0) > 0).length;
+  const soloDmgMult = hasSoloPolicy && dmgActorCount === 1 ? 2.0 : 1.0;
+  const startPie = (passive?.startPie || 0) + synStartPie + polStartPie;
 
   return {
     name,
@@ -101,7 +114,12 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
     shield: 0,
     shieldMult: (passive?.shieldMult || 1) + synShieldAdd,
     healMult: passive?.healMult || 1,
-    flatDmgBonus: synFlatDmg,
+    flatDmgBonus: synFlatDmg + polFlatDmg,
+    soloDmgMult,
+    globalLifesteal: polLifesteal,
+    healToShield: polHealToShield,
+    emergencyShieldPct: polEmergencyPct,
+    emergencyTriggered: false,
     enemyStartPoison: (passive?.enemyStartPoison || 0) + synEnemyPoison,
     energy: startEnergy,
     maxEnergy,
@@ -133,6 +151,17 @@ function applyDamage(target, amount, logs, time, sourceName) {
   }
   if (rem > 0) {
     target.hp = Math.max(0, target.hp - rem);
+    if (
+      target.emergencyShieldPct > 0 &&
+      !target.emergencyTriggered &&
+      target.hp > 0 &&
+      target.hp <= target.maxHp * 0.5
+    ) {
+      target.emergencyTriggered = true;
+      const emShield = Math.round(target.maxHp * target.emergencyShieldPct);
+      target.shield += emShield;
+      logs.push({ t: time, type: "skill", text: `[${target.name}] 触发【金色降落伞】，获得 ${emShield} 点紧急护盾！` });
+    }
   }
   return amount;
 }
@@ -142,7 +171,11 @@ function applyHeal(target, amount) {
   const finalAmt = Math.round(amount * target.healMult);
   const before = target.hp;
   target.hp = Math.min(target.maxHp, target.hp + finalAmt);
-  return Math.max(0, target.hp - before);
+  const actual = Math.max(0, target.hp - before);
+  if (actual > 0 && target.healToShield > 0) {
+    target.shield += target.healToShield;
+  }
+  return actual;
 }
 
 /**
@@ -154,14 +187,16 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
     playerSide.hp || 60,
     playerSide.units,
     event,
-    playerSide.passive || null
+    playerSide.passive || null,
+    playerSide.policies || []
   );
   const enemy = createTeamState(
     enemySide.name || "敌方部门",
     enemySide.hp || 60,
     enemySide.units,
     event,
-    enemySide.passive || null
+    enemySide.passive || null,
+    enemySide.policies || []
   );
 
   // Apply opening enemy poison from passives/synergies
@@ -273,8 +308,12 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
 
           const eff = actor.def.effect || {};
           const nCount = actor.neighborCount || 0;
-          const baseDmg = (eff.dmg || 0) + actor.sock.flatDmg + (eff.starDmgPerNeighbor ? eff.starDmgPerNeighbor * nCount : 0);
-          const dmg = baseDmg > 0 ? baseDmg + self.flatDmgBonus : 0;
+          const baseDmg =
+            (eff.dmg || 0) +
+            actor.sock.flatDmg +
+            (actor.bonusDmg || 0) +
+            (eff.starDmgPerNeighbor ? eff.starDmgPerNeighbor * nCount : 0);
+          const dmg = baseDmg > 0 ? Math.round((baseDmg + self.flatDmgBonus) * self.soloDmgMult) : 0;
           const rawShield = (eff.shield || 0) + actor.sock.flatShield + (eff.starShieldPerNeighbor ? eff.starShieldPerNeighbor * nCount : 0);
           const shield = rawShield > 0 ? Math.round(rawShield * self.shieldMult) : 0;
           const rawHeal = (eff.heal || 0) + (eff.starHealPerNeighbor ? eff.starHealPerNeighbor * nCount : 0);
@@ -283,6 +322,9 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           if (shield > 0) {
             self.shield += shield;
             actor.shieldGiven += shield;
+            for (const a of self.actors) {
+              if (a.def.effect?.growDmgOnShield) a.bonusDmg += a.def.effect.growDmgOnShield;
+            }
           }
           if (rawHeal > 0) {
             healedTotal += applyHeal(self, rawHeal);
@@ -290,8 +332,9 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           if (dmg > 0) {
             const dealt = applyDamage(foe, dmg, logs, t, actor.name);
             actor.dmgDealt += dealt;
-            if (eff.lifesteal && dealt > 0) {
-              healedTotal += applyHeal(self, Math.ceil(dealt * eff.lifesteal));
+            const totalLs = (eff.lifesteal || 0) + self.globalLifesteal;
+            if (totalLs > 0 && dealt > 0) {
+              healedTotal += applyHeal(self, Math.ceil(dealt * totalLs));
             }
           }
           if (healedTotal > 0) {
@@ -364,6 +407,13 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
             }
             if (oEff.onNeighborTriggerCharge) {
               other.timer = Math.min(other.baseCd * 0.98, other.timer + oEff.onNeighborTriggerCharge);
+            }
+          }
+
+          // Enemy trigger reaction (e.g. HR Terminator)
+          for (const foeActor of foe.actors) {
+            if (foeActor.def.effect?.onEnemyTriggerCharge) {
+              foeActor.timer = Math.min(foeActor.baseCd * 0.98, foeActor.timer + foeActor.def.effect.onEnemyTriggerCharge);
             }
           }
 

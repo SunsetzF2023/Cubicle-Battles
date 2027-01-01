@@ -1,12 +1,13 @@
 // Pure ES6 Run State & localStorage persistence
 import { ITEMS } from "../data/items.js";
 import { EVENTS } from "../data/enemies.js";
+import { STORY_EVENTS, pickStoryEvent } from "../data/events.js";
 import { getHeroById } from "../data/heroes.js";
 import { ROUTE_NODES, rollRouteChoices } from "../data/nodes.js";
 import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
 import { refreshShopOffers, rollShopOffers } from "./shop.js";
 
-const SAVE_KEY = "cubicle_battles_save_v5";
+const SAVE_KEY = "cubicle_battles_save_v6";
 const CAREER_KEY = "cubicle_battles_career_v1";
 
 export function loadCareerStats() {
@@ -60,11 +61,27 @@ export function createNewRun(rng = Math.random, heroId = "teg") {
     shop: rollShopOffers(1, 3, rng, hero.id),
     expandCost: 2,
     pendingEvent: null,
+    activeStoryEventId: null,
+    seenEvents: [],
+    policies: [],
+    traits: { reputation: 0, scheming: 0, compliance: 0, slacking: 0 },
+    flags: {},
     routeChoices: rollRouteChoices(rng),
     lastResult: null,
     gameOver: false,
   };
   return state;
+}
+
+export function resolveStoryChoice(state, choiceIdx, rng = Math.random) {
+  const ev = STORY_EVENTS.find((e) => e.id === state.activeStoryEventId);
+  if (!ev) return { ok: false, reason: "无进行中的大事件" };
+  const choice = ev.choices[choiceIdx];
+  if (!choice) return { ok: false, reason: "无效选项" };
+  const msg = choice.apply(state, rng, nextUid);
+  if (!state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
+  state.activeStoryEventId = null;
+  return { ok: true, msg };
 }
 
 export function selectHero(state, heroId, rng = Math.random) {
@@ -273,11 +290,24 @@ export function advanceAfterBattle(state, win, rng = Math.random) {
   }
 
   state.round += 1;
-  state.hp = Math.min(140, state.hp + 10);
-  state.budget += 6 + Math.min(4, state.round);
+  state.hp = Math.min(150, state.hp + 10);
+  const postGold = state.placed.reduce((sum, u) => sum + (ITEMS[u.itemId]?.effect?.postBattleGold || 0), 0);
+  state.budget += 6 + Math.min(4, state.round) + postGold;
   const fused = resolveFusionsAfterRound(state);
   state.shop = refreshShopOffers(state.shop, state.round, rng, state.heroId);
-  state.routeChoices = rollRouteChoices(rng);
+
+  // Trigger a major branching corporate story event on rounds 2, 4, 6 (or chained backlash!)
+  if (state.round % 2 === 0) {
+    const ev = pickStoryEvent(state, rng);
+    if (ev) {
+      state.activeStoryEventId = ev.id;
+      state.routeChoices = null;
+    } else {
+      state.routeChoices = rollRouteChoices(rng);
+    }
+  } else {
+    state.routeChoices = rollRouteChoices(rng);
+  }
 
   // Every 3rd round triggers a random workplace event
   if (state.round % 3 === 0) {

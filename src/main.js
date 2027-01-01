@@ -1,6 +1,7 @@
 import "../assets/css/main.css";
 import { ITEMS, RARITY_META, RECIPES } from "./data/items.js";
 import { getEnemyForRound } from "./data/enemies.js";
+import { POLICIES, STORY_EVENTS, resolveEnding } from "./data/events.js";
 import { HEROES, getHeroById } from "./data/heroes.js";
 import { ROUTE_NODES } from "./data/nodes.js";
 import {
@@ -28,6 +29,7 @@ import {
   movePlaced,
   placeFromBench,
   rerollShop,
+  resolveStoryChoice,
   returnToBench,
   saveRun,
   selectHero,
@@ -221,7 +223,7 @@ function startBattle() {
   const hero = getHeroById(state.heroId);
   const enemy = getEnemyForRound(state.round);
   const result = simulateBattle(
-    { name: "我方部门", hp: state.hp, units: state.placed, passive: hero.passive },
+    { name: "我方部门", hp: state.hp, units: state.placed, passive: hero.passive, policies: state.policies || [] },
     { name: enemy.name, hp: enemy.hp, units: enemy.units },
     state.pendingEvent
   );
@@ -384,10 +386,12 @@ function finishBattlePlayback() {
         }
         ${
           state.gameOver
-            ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-bottom:8px;">${
-                state.lives > 0 ? "熬过 8 季，成为职场传奇！" : "部门全员离职，本局结束！"
-              }</div>
-              <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">${ico("refresh")} 再开一局</button>`
+            ? (() => {
+                const ending = resolveEnding(state);
+                return `<div style="color:#fde047;font-size:14px;font-weight:900;margin-top:4px;">结局：${ending.title}</div>
+                  <div style="color:#cbd5e1;font-size:11.5px;margin:4px 0 8px;line-height:1.4;">${ending.desc}</div>
+                  <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">${ico("refresh")} 再开一局</button>`;
+              })()
             : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">${ico("next")} 进入第 ${state.round} 季（领预算招人）</button>`
         }
       </div>
@@ -436,8 +440,8 @@ function renderBoardCells(unlocked, starKeys = new Set(), isExpand = false, rows
 
 function renderPlacedCards(units, options = {}) {
   const { isBattle = false, selInfo = null, isSocketing = false } = options;
-  const gap = isBattle ? 2 : 3;
-  const pad = isBattle ? 3 : 4;
+  const gap = isBattle ? 3 : 4;
+  const pad = isBattle ? 3 : 5;
   return units
     .map((u) => {
       const item = ITEMS[u.itemId];
@@ -528,8 +532,40 @@ function renderPrep() {
           })
           .join("");
 
+  const activeStory = state.activeStoryEventId
+    ? STORY_EVENTS.find((e) => e.id === state.activeStoryEventId)
+    : null;
+
+  const storyEventHtml = activeStory
+    ? `
+      <div class="scene-banner">
+        <span>第 ${state.round} 季 · 集团重大危机事件</span>
+        <span style="color:#fbbf24;">${activeStory.tag}</span>
+      </div>
+      <div class="story-card">
+        <div class="story-head">
+          <div class="story-thumb">${getItemArtHtml(activeStory.art)}</div>
+          <div>
+            <div style="font-weight:900;font-size:13.5px;color:#fde68a;">${activeStory.title}</div>
+            <div style="font-size:11px;line-height:1.4;color:#cbd5e1;margin-top:2px;">${activeStory.story}</div>
+          </div>
+        </div>
+        ${activeStory.choices
+          .map(
+            (c, idx) => `
+          <button class="story-choice" data-story-choice="${idx}">
+            <div style="font-weight:800;font-size:12px;color:#f8fafc;">${idx + 1}. ${c.label}</div>
+            <div style="font-size:10.5px;color:#7dd3fc;margin-top:2px;">${c.hint}</div>
+          </button>
+        `
+          )
+          .join("")}
+      </div>
+    `
+    : null;
+
   const routeChoicesHtml =
-    state.routeChoices && state.routeChoices.length > 0
+    !storyEventHtml && state.routeChoices && state.routeChoices.length > 0
       ? `
         <div class="scene-banner">
           <span>第 ${state.round} 季 · 职场奇遇二选一</span>
@@ -561,7 +597,9 @@ function renderPrep() {
     ${renderHudTop()}
     <section class="upper-stage">
       ${
-        routeChoicesHtml
+        storyEventHtml
+          ? storyEventHtml
+          : routeChoicesHtml
           ? routeChoicesHtml
           : `
       <div class="scene-banner">
@@ -605,8 +643,12 @@ function renderPrep() {
       </div>
       ${(() => {
         const syns = computeActiveSynergies(state.placed);
-        if (!syns.length) return "";
-        return `<div class="synergy-bar">${syns.map((s) => `<span class="syn-pill" title="${s.desc}">★ ${s.label}</span>`).join("")}</div>`;
+        const pols = (state.policies || []).map((id) => POLICIES[id]).filter(Boolean);
+        if (!syns.length && !pols.length) return "";
+        return `<div class="synergy-bar">
+          ${syns.map((s) => `<span class="syn-pill" title="${s.desc}">★ ${s.label}</span>`).join("")}
+          ${pols.map((p) => `<span class="pol-pill" title="${p.desc}">制度·${p.name}</span>`).join("")}
+        </div>`;
       })()}
 
       <div class="cubicle-board" id="cubicle-grid">
@@ -665,8 +707,8 @@ function renderHeroSelect() {
               <strong style="font-size:14px;">${h.name}</strong>
               <span style="background:#3b2e26;color:#fde047;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:900;">${h.tag}</span>
             </div>
-            <div style="font-size:11px;line-height:1.35;color:#291f17;margin-bottom:4px;">${h.desc}</div>
-            <div style="font-size:10.5px;font-weight:800;color:#6b4423;display:flex;gap:8px;">
+            <div style="font-size:11px;line-height:1.35;color:#cbd5e1;margin-bottom:4px;">${h.desc}</div>
+            <div style="font-size:10.5px;font-weight:800;color:#7dd3fc;display:flex;gap:8px;">
               <span>${ico("heart")} ${h.hp}</span>
               <span>${ico("coin")} ${h.budget}</span>
               <span>容错 ${h.lives}</span>
@@ -756,7 +798,7 @@ function renderZoomModal() {
         ${
           matchedTerms.length
             ? `<div class="zoom-glossary">
-                <strong style="color:#0f172a;">词条解释：</strong>
+                <strong style="color:#f8fafc;">词条解释：</strong>
                 ${matchedTerms.map((t) => `<div><strong>${t.title}</strong>：${t.desc}</div>`).join("")}
               </div>`
             : ""
@@ -941,6 +983,18 @@ function render() {
   app.innerHTML = renderPrep();
   bindHudButtons();
   bindModals();
+
+  document.querySelectorAll("[data-story-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const res = resolveStoryChoice(state, Number(btn.dataset.storyChoice));
+      if (res.ok) {
+        SFX.fuse();
+        showToast(res.msg);
+        saveRun(state);
+        render();
+      }
+    });
+  });
 
   document.querySelectorAll("[data-route-id]").forEach((card) => {
     card.addEventListener("click", () => {
