@@ -157,4 +157,33 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(res.frames[0].player.regen).toBe(2);
     expect(res.win).toBe(true);
   });
+
+  it("triggers neighbor reaction shields & star damage bonuses in battle", () => {
+    const solo = simulateBattle(
+      {
+        name: "单打独斗",
+        hp: 60,
+        units: [{ uid: "s1", itemId: "summer_intern", x: 1, y: 1, rot: 0, sockets: [] }],
+      },
+      { name: "沙包", hp: 100, units: [] },
+      null,
+      () => 0.5
+    );
+    const linked = simulateBattle(
+      {
+        name: "相邻联动",
+        hp: 60,
+        units: [
+          { uid: "s1", itemId: "summer_intern", x: 1, y: 1, rot: 0, sockets: [] },
+          { uid: "s2", itemId: "temp_zhao", x: 2, y: 1, rot: 0, sockets: [] },
+        ],
+      },
+      { name: "沙包", hp: 100, units: [] },
+      null,
+      () => 0.5
+    );
+    const soloDmg = solo.mvpStats.find((m) => m.uid === "s1").dmgDealt;
+    const linkedDmg = linked.mvpStats.find((m) => m.uid === "s1").dmgDealt;
+    expect(linkedDmg).toBeGreaterThan(soloDmg);
+  });
 });

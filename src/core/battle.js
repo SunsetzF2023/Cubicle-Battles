@@ -88,6 +88,7 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
       dmgDealt: 0,
       shieldGiven: 0,
       healed: 0,
+      neighborCount: neighbors.length,
     };
   });
 
@@ -271,18 +272,20 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           actor.triggers += 1;
 
           const eff = actor.def.effect || {};
-          const baseDmg = (eff.dmg || 0) + actor.sock.flatDmg;
+          const nCount = actor.neighborCount || 0;
+          const baseDmg = (eff.dmg || 0) + actor.sock.flatDmg + (eff.starDmgPerNeighbor ? eff.starDmgPerNeighbor * nCount : 0);
           const dmg = baseDmg > 0 ? baseDmg + self.flatDmgBonus : 0;
-          const rawShield = (eff.shield || 0) + actor.sock.flatShield;
+          const rawShield = (eff.shield || 0) + actor.sock.flatShield + (eff.starShieldPerNeighbor ? eff.starShieldPerNeighbor * nCount : 0);
           const shield = rawShield > 0 ? Math.round(rawShield * self.shieldMult) : 0;
+          const rawHeal = (eff.heal || 0) + (eff.starHealPerNeighbor ? eff.starHealPerNeighbor * nCount : 0);
           let healedTotal = 0;
 
           if (shield > 0) {
             self.shield += shield;
             actor.shieldGiven += shield;
           }
-          if (eff.heal) {
-            healedTotal += applyHeal(self, eff.heal);
+          if (rawHeal > 0) {
+            healedTotal += applyHeal(self, rawHeal);
           }
           if (dmg > 0) {
             const dealt = applyDamage(foe, dmg, logs, t, actor.name);
@@ -297,8 +300,9 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           if (eff.regen) {
             self.regen += eff.regen;
           }
-          if (eff.poison) {
-            foe.poison += eff.poison;
+          const poisonTotal = (eff.poison || 0) + (eff.starPoisonPerNeighbor && nCount > 0 ? eff.starPoisonPerNeighbor * Math.min(2, nCount) : 0);
+          if (poisonTotal > 0) {
+            foe.poison += poisonTotal;
           }
           if (eff.cleansePoison && self.poison > 0) {
             self.poison = Math.max(0, self.poison - eff.cleansePoison);
@@ -348,13 +352,28 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
             self.slack += 1;
           }
 
-          if (dmg > 0 || shield > 0 || healedTotal > 0 || eff.poison || eff.regen) {
+          // Neighbor reaction triggers (like Moon's Pangolin / Porcupine!)
+          for (const other of self.actors) {
+            if (other.uid === actor.uid) continue;
+            if (!other.neighborUids.includes(actor.uid)) continue;
+            const oEff = other.def.effect || {};
+            if (oEff.onNeighborTriggerShield) {
+              const bonusS = Math.round(oEff.onNeighborTriggerShield * self.shieldMult);
+              self.shield += bonusS;
+              other.shieldGiven += bonusS;
+            }
+            if (oEff.onNeighborTriggerCharge) {
+              other.timer = Math.min(other.baseCd * 0.98, other.timer + oEff.onNeighborTriggerCharge);
+            }
+          }
+
+          if (dmg > 0 || shield > 0 || healedTotal > 0 || poisonTotal > 0 || eff.regen) {
             logs.push({
               t,
               type: "action",
               side: self === player ? "player" : "enemy",
               actorUid: actor.uid,
-              text: `${actor.name}：${dmg ? `内耗-${dmg} ` : ""}${shield ? `护盾+${shield} ` : ""}${healedTotal ? `回血+${healedTotal} ` : ""}${eff.poison ? `黑锅+${eff.poison} ` : ""}${eff.regen ? `再生+${eff.regen}` : ""}`.trim(),
+              text: `${actor.name}：${dmg ? `内耗-${dmg} ` : ""}${shield ? `护盾+${shield} ` : ""}${healedTotal ? `回血+${healedTotal} ` : ""}${poisonTotal ? `黑锅+${poisonTotal} ` : ""}${eff.regen ? `再生+${eff.regen}` : ""}`.trim(),
             });
           }
         }

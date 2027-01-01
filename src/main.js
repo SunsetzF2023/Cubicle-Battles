@@ -11,6 +11,7 @@ import {
   getOccupiedCells,
   getRotatedDims,
   getStarCells,
+  getStarNeighbors,
   isAdjacentToUnlocked,
 } from "./core/grid.js";
 import { computeActiveSynergies, simulateBattle } from "./core/battle.js";
@@ -449,6 +450,9 @@ function renderPlacedCards(units, options = {}) {
         return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}"></span>`;
       }).join("");
 
+      const hasStars = (item.stars?.length || 0) > 0;
+      const litCount = hasStars ? getStarNeighbors(units, u).length : 0;
+
       return `
         <div class="placed-unit"
           ${isBattle ? `data-battle-uid="${u.uid}"` : `data-placed-uid="${u.uid}"`}
@@ -457,6 +461,11 @@ function renderPlacedCards(units, options = {}) {
             ${getItemArtHtml(item.id)}
             <div class="unit-cd-gem">${item.cd}s</div>
             <div class="unit-sockets">${slotsDots}</div>
+            ${
+              hasStars
+                ? `<div class="unit-star-badge ${litCount > 0 ? "lit" : ""}" title="已激活 ${litCount} 个相邻星标">${litCount > 0 ? "★" : "☆"}${litCount}</div>`
+                : ""
+            }
             ${isBattle ? `<div class="cd-scanline"></div>` : ""}
           </div>
         </div>
@@ -1060,9 +1069,12 @@ function render() {
   let activeDrag = null;
 
   const clearDropPreview = () => {
-    document.querySelectorAll(".grid-cell.drop-ok, .grid-cell.drop-bad").forEach((c) => {
-      c.classList.remove("drop-ok", "drop-bad");
+    document.querySelectorAll(".grid-cell.drop-ok, .grid-cell.drop-bad, .grid-cell.star-lit").forEach((c) => {
+      c.classList.remove("drop-ok", "drop-bad", "star-lit");
     });
+    if (!selected || selected.source !== "placed") {
+      document.querySelectorAll(".grid-cell.star-hl").forEach((c) => c.classList.remove("star-hl"));
+    }
     document.querySelectorAll(".unit-card.socket-target").forEach((c) => {
       c.classList.remove("socket-target");
     });
@@ -1172,6 +1184,18 @@ function render() {
             for (const c of getOccupiedCells(payload.itemId, cell.x, cell.y, rot)) {
               const cellEl = document.querySelector(`.grid-cell[data-x="${c.x}"][data-y="${c.y}"]`);
               cellEl?.classList.add(ok ? "drop-ok" : "drop-bad");
+            }
+            // Live star-adjacency preview while dragging!
+            const occupiedByOthers = new Set();
+            for (const u of state.placed) {
+              if (payload.source === "placed" && u.uid === payload.uid) continue;
+              for (const oc of getOccupiedCells(u.itemId, u.x, u.y, u.rot)) {
+                occupiedByOthers.add(`${oc.x},${oc.y}`);
+              }
+            }
+            for (const sc of getStarCells(payload.itemId, cell.x, cell.y, rot)) {
+              const sEl = document.querySelector(`.grid-cell[data-x="${sc.x}"][data-y="${sc.y}"]`);
+              sEl?.classList.add(occupiedByOthers.has(`${sc.x},${sc.y}`) ? "star-lit" : "star-hl");
             }
           }
         }

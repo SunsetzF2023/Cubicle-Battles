@@ -572,6 +572,22 @@ body {
   z-index: 3;
 }
 
+.grid-cell.star-lit {
+  background-color: #166534 !important;
+  box-shadow: inset 0 0 0 2.5px #fde047, 0 0 12px rgba(250, 204, 21, 0.75);
+}
+
+.grid-cell.star-lit::before {
+  content: "★";
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 13px;
+  color: #fde047;
+  text-shadow: 0 0 6px #facc15;
+  z-index: 4;
+}
+
 .grid-cell.drop-ok {
   background: #14532d !important;
   box-shadow: inset 0 0 0 2.5px #4ade80;
@@ -700,6 +716,29 @@ body {
 .socket-dot.filled {
   background: radial-gradient(circle, #fef08a 20%, #eab308 100%);
   box-shadow: 0 0 5px #facc15;
+}
+
+/* 右下角实时相邻星标激活计数徽章 */
+.unit-star-badge {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #94a3b8;
+  border: 1.5px solid #475569;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.25;
+  z-index: 4;
+}
+
+.unit-star-badge.lit {
+  background: linear-gradient(180deg, #b45309 0%, #78350f 100%);
+  color: #fef08a;
+  border-color: #fde047;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.7);
 }
 
 /* 60fps 丝滑青色充能扫描线 */
