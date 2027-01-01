@@ -20,6 +20,8 @@ const UI_ICONS = {
   fish: `<svg viewBox="0 0 24 24" class="ui-ico"><ellipse cx="11" cy="12" rx="7" ry="5" fill="#38bdf8" stroke="#1e293b" stroke-width="2.2"/><polygon points="17,12 22,8 22,16" fill="#0284c7" stroke="#1e293b" stroke-width="2"/><circle cx="8" cy="11" r="1.3" fill="#1e293b"/></svg>`,
   pua: `<svg viewBox="0 0 24 24" class="ui-ico"><polygon points="12,2 15,8 22,7 17,12 21,18 14,16 11,22 9,16 2,17 6,12 3,6 9,8" fill="#c084fc" stroke="#1e293b" stroke-width="2"/></svg>`,
   next: `<svg viewBox="0 0 24 24" class="ui-ico"><polygon points="5,4 19,12 5,20" fill="#fde047" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/></svg>`,
+  soundOn: `<svg viewBox="0 0 24 24" class="ui-ico"><polygon points="4,9 9,9 14,4 14,20 9,15 4,15" fill="#fde047" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><path d="M17.5 8.5a5 5 0 0 1 0 7M20 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  soundOff: `<svg viewBox="0 0 24 24" class="ui-ico"><polygon points="4,9 9,9 14,4 14,20 9,15 4,15" fill="#94a3b8" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><line x1="17" y1="9" x2="22" y2="15" stroke="#dc2626" stroke-width="2.5" stroke-linecap="round"/><line x1="22" y1="9" x2="17" y2="15" stroke="#dc2626" stroke-width="2.5" stroke-linecap="round"/></svg>`,
 };
 
 export function ico(name) {

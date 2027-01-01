@@ -173,16 +173,30 @@ export function getItemArtHtml(itemId, cls = "card-art-img") {
   return SVGS[itemId] || SVGS.pressure_cooker;
 }
 
-export const PROJECTILES = {
-  intern: "📁",
-  overtime_coder: "⌨️",
-  pressure_cooker: "🍳",
-  taichi_master: "🍳",
-  pie_director: "🥧",
-  ppt_weaver: "📊",
-  slacker: "🧋",
-  gossip: "🗞️",
-  fullstack_horse: "💻",
-  parachute_exec: "🪂",
-  invisible_slacker: "💨",
+const PROJ_SVGS = {
+  folder: `<svg viewBox="0 0 36 36"><path d="M4 10h10l3 4h15v16H4z" fill="#facc15" stroke="#1e293b" stroke-width="2.8" stroke-linejoin="round"/><rect x="8" y="16" width="18" height="4" fill="#ef4444"/></svg>`,
+  keyboard: `<svg viewBox="0 0 36 36"><rect x="3" y="10" width="30" height="16" rx="3" fill="#334155" stroke="#1e293b" stroke-width="2.8"/><rect x="7" y="14" width="5" height="4" fill="#f43f5e"/><rect x="14" y="14" width="5" height="4" fill="#38bdf8"/><rect x="21" y="14" width="8" height="4" fill="#facc15"/><rect x="9" y="20" width="18" height="3" fill="#e2e8f0"/></svg>`,
+  pan: `<svg viewBox="0 0 36 36"><circle cx="15" cy="20" r="10" fill="#334155" stroke="#1e293b" stroke-width="3"/><circle cx="15" cy="20" r="6" fill="#475569"/><line x1="23" y1="12" x2="33" y2="4" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/></svg>`,
+  pie: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="13" fill="#fde047" stroke="#1e293b" stroke-width="3"/><path d="M18 18V5a13 13 0 0 1 11 6.5z" fill="#f59e0b" stroke="#1e293b" stroke-width="2"/></svg>`,
+  chart: `<svg viewBox="0 0 36 36"><rect x="4" y="6" width="28" height="24" rx="3" fill="#fff" stroke="#1e293b" stroke-width="2.8"/><polyline points="8,24 15,16 21,20 28,11" fill="none" stroke="#16a34a" stroke-width="3.2" stroke-linecap="round"/></svg>`,
+  boba: `<svg viewBox="0 0 36 36"><polygon points="10,11 26,11 23,31 13,31" fill="#fde68a" stroke="#1e293b" stroke-width="2.6"/><rect x="9" y="8" width="18" height="4" rx="1" fill="#fff" stroke="#1e293b" stroke-width="2.2"/><line x1="21" y1="2" x2="18" y2="11" stroke="#16a34a" stroke-width="3"/><circle cx="16" cy="26" r="1.8" fill="#1e293b"/><circle cx="20" cy="26" r="1.8" fill="#1e293b"/></svg>`,
+  paper: `<svg viewBox="0 0 36 36"><polygon points="10,6 24,4 31,15 26,29 12,31 5,19" fill="#f8fafc" stroke="#1e293b" stroke-width="2.8" stroke-linejoin="round"/><path d="M12 14l10 3M11 21l9-2" stroke="#94a3b8" stroke-width="2"/></svg>`,
 };
+
+const PROJ_MAP = {
+  intern: "folder",
+  overtime_coder: "keyboard",
+  pressure_cooker: "pan",
+  taichi_master: "pan",
+  pie_director: "pie",
+  ppt_weaver: "chart",
+  slacker: "boba",
+  gossip: "paper",
+  fullstack_horse: "keyboard",
+  parachute_exec: "pie",
+  invisible_slacker: "pan",
+};
+
+export function getProjectileSvg(itemId) {
+  return PROJ_SVGS[PROJ_MAP[itemId] || "folder"];
+}

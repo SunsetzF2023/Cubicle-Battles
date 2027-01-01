@@ -29,7 +29,8 @@ import {
   socketPeripheral,
   toggleLockOffer,
 } from "./core/state.js";
-import { PROJECTILES, getItemArtHtml } from "./ui/art.js";
+import { SFX } from "./core/audio.js";
+import { getItemArtHtml, getProjectileSvg } from "./ui/art.js";
 import { ico } from "./ui/icons.js";
 
 let state = loadRun() || createNewRun();
@@ -64,45 +65,108 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 2200);
 }
 
+function highlightDesc(text) {
+  return text
+    .replace(/(\d+\s*点?(?:内耗|精神内耗|震撼内耗)伤害?|内耗)/g, '<span class="kw-dmg">$1</span>')
+    .replace(/(\d+\s*点?(?:业绩|虚空)?护盾|护盾)/g, '<span class="kw-shield">$1</span>')
+    .replace(/(「?黑锅」?|\d+\s*层「?黑锅」?)/g, '<span class="kw-poison">$1</span>')
+    .replace(/(「?画饼」?)/g, '<span class="kw-pie">$1</span>')
+    .replace(/(「?摸鱼」?)/g, '<span class="kw-slack">$1</span>')
+    .replace(/(「?PUA」?)/g, '<span class="kw-pua">$1</span>');
+}
+
+function triggerClass(el, cls, ms = 270) {
+  if (!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), ms);
+}
+
 function spawnProjectileAndFloat(log, enemyUnits, playerUnits) {
   const layer = ensureFxLayer();
   const actorEl = document.querySelector(`[data-battle-uid="${log.actorUid}"]`);
   const isPlayer = log.side === "player";
+  const targetUnits = isPlayer ? enemyUnits : playerUnits;
   const targetHpEl = document.getElementById(isPlayer ? "enemy-hp-bar" : "player-hp-bar");
   if (!actorEl || !targetHpEl) return;
 
+  const isShieldOnly = log.text.includes("护盾+") && !log.text.includes("内耗-") && !log.text.includes("黑锅+");
   const aRect = actorEl.getBoundingClientRect();
-  const tRect = targetHpEl.getBoundingClientRect();
+  const tRect = isShieldOnly ? aRect : targetHpEl.getBoundingClientRect();
+
   const allUnits = isPlayer ? playerUnits : enemyUnits;
   const actorUnit = allUnits.find((u) => u.uid === log.actorUid);
-  const emoji = PROJECTILES[actorUnit?.itemId] || "📁";
 
-  actorEl.querySelector(".unit-card")?.classList.add("fire-pop");
+  // Card lunge animation
+  triggerClass(actorEl.querySelector(".unit-card"), isPlayer ? "lunge-up" : "lunge-down", 260);
+  if (isShieldOnly) {
+    SFX.shield();
+  } else {
+    SFX.fire();
+  }
+
+  const cleanText = log.text.replace(/^.*?：/, "").trim();
+
+  if (isShieldOnly) {
+    const num = document.createElement("div");
+    num.className = "float-num shield";
+    num.textContent = cleanText;
+    num.style.left = `${aRect.left + aRect.width / 2}px`;
+    num.style.top = `${aRect.top}px`;
+    layer.appendChild(num);
+    setTimeout(() => num.remove(), 680);
+    return;
+  }
 
   const proj = document.createElement("div");
   proj.className = "proj-fly";
-  proj.textContent = emoji;
+  proj.innerHTML = getProjectileSvg(actorUnit?.itemId);
   proj.style.left = `${aRect.left + aRect.width / 2}px`;
   proj.style.top = `${aRect.top + aRect.height / 2}px`;
   layer.appendChild(proj);
 
+  const destX = tRect.left + tRect.width / 2 + (Math.random() * 50 - 25);
+  const destY = tRect.top + tRect.height / 2;
+
   requestAnimationFrame(() => {
-    proj.style.left = `${tRect.left + tRect.width / 2 + (Math.random() * 40 - 20)}px`;
-    proj.style.top = `${tRect.top + tRect.height / 2}px`;
-    proj.style.transform = "translate(-50%, -50%) scale(1.25) rotate(220deg)";
+    proj.style.left = `${destX}px`;
+    proj.style.top = `${destY}px`;
+    proj.style.transform = `translate(-50%, -50%) scale(1.2) rotate(${isPlayer ? 220 : -220}deg)`;
   });
 
   setTimeout(() => {
     proj.remove();
+    SFX.hit();
+
+    // Impact ring + hit flash on a target card
+    const ring = document.createElement("div");
+    ring.className = "impact-ring";
+    ring.style.left = `${destX}px`;
+    ring.style.top = `${destY}px`;
+    layer.appendChild(ring);
+    setTimeout(() => ring.remove(), 330);
+
+    if (targetUnits.length > 0) {
+      const victim = targetUnits[Math.floor(Math.random() * targetUnits.length)];
+      const vEl = document.querySelector(`[data-battle-uid="${victim.uid}"] .unit-card`);
+      triggerClass(vEl, "hit-flash", 240);
+    }
+
+    // Subtle screen shake on big hits (>= 10 dmg)
+    const dmgMatch = cleanText.match(/内耗-(\d+)/);
+    if (dmgMatch && Number(dmgMatch[1]) >= 10) {
+      triggerClass(app, "stage-shake", 220);
+    }
+
     const num = document.createElement("div");
-    const isShieldOnly = log.text.includes("护盾+") && !log.text.includes("内耗-");
-    num.className = `float-num ${isShieldOnly ? "shield" : ""}`;
-    num.textContent = log.text.replace(/^.*?：/, "");
-    num.style.left = `${tRect.left + tRect.width / 2 + (Math.random() * 50 - 25)}px`;
+    num.className = "float-num";
+    num.textContent = cleanText;
+    num.style.left = `${destX}px`;
     num.style.top = `${tRect.top}px`;
     layer.appendChild(num);
-    setTimeout(() => num.remove(), 650);
-  }, 240);
+    setTimeout(() => num.remove(), 680);
+  }, 230);
 }
 
 function getSelectedItemInfo() {
@@ -127,9 +191,11 @@ function rotateSelection() {
       return;
     }
     selected.rot = nextRot;
+    SFX.snap();
     saveRun(state);
   } else {
     selected.rot = nextRot;
+    SFX.tap();
   }
   render();
 }
@@ -139,6 +205,7 @@ function startBattle() {
     showToast("请至少安排 1 位同事上阵再开战！");
     return;
   }
+  SFX.tap();
   const enemy = getEnemyForRound(state.round);
   const result = simulateBattle(
     { name: "我方部门", hp: state.hp, units: state.placed },
@@ -153,50 +220,145 @@ function startBattle() {
     result,
     enemy,
     playerUnitsSnapshot: state.placed.map((u) => ({ ...u })),
-    frameIdx: 0,
-    lastLogTime: -1,
+    startTime: performance.now(),
+    speed: 1.6, // 1.6x smooth real-time playback
+    lastLogIdx: 0,
     done: false,
     fused: [],
-    timer: null,
+    rafId: null,
   };
-  render();
 
-  battlePlayback.timer = setInterval(() => {
-    if (!battlePlayback) return;
-    if (battlePlayback.frameIdx < battlePlayback.result.frames.length - 1) {
-      battlePlayback.frameIdx += 2;
-      const frame =
-        battlePlayback.result.frames[
-          Math.min(battlePlayback.frameIdx, battlePlayback.result.frames.length - 1)
-        ];
-      const newLogs = battlePlayback.result.logs.filter(
-        (l) => l.t > battlePlayback.lastLogTime && l.t <= frame.t && l.type === "action"
-      );
-      battlePlayback.lastLogTime = frame.t;
+  renderBattleShell();
+  battlePlayback.rafId = requestAnimationFrame(stepBattle60fps);
+}
 
-      if (battlePlayback.frameIdx >= battlePlayback.result.frames.length - 1) {
-        finishBattlePlayback();
-      } else {
-        renderBattleOnly();
-        newLogs.slice(0, 3).forEach((l) =>
-          spawnProjectileAndFloat(l, battlePlayback.enemy.units, battlePlayback.playerUnitsSnapshot)
-        );
-      }
-    } else {
-      finishBattlePlayback();
+function buildStatusPillsHtml(side) {
+  return `
+    ${side.shield > 0 ? `<span class="st-tag">${ico("shield")} 护盾 ${side.shield}</span>` : ""}
+    ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">${ico("pan")} 黑锅 ${side.poison}</span>` : ""}
+    ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">${ico("pie")} 画饼 ${side.pie}</span>` : ""}
+    ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">${ico("fish")} 摸鱼 ${side.slack}</span>` : ""}
+    ${side.pua > 0 ? `<span class="st-tag" style="color:#c084fc;">${ico("pua")} PUA</span>` : ""}
+  `;
+}
+
+function applyBattleFrameToDom(frame, simTime) {
+  const clockEl = document.getElementById("battle-clock");
+  if (clockEl) {
+    clockEl.textContent = `交锋时间 ${simTime.toFixed(1)}s ${simTime >= 24 ? "【996 死线时刻】" : ""}`;
+  }
+
+  const updateSide = (prefix, side) => {
+    const hpFill = document.getElementById(`${prefix}-hp-fill`);
+    const hpText = document.getElementById(`${prefix}-hp-text`);
+    const enFill = document.getElementById(`${prefix}-en-fill`);
+    const stEl = document.getElementById(`${prefix}-status`);
+    if (hpFill) hpFill.style.width = `${Math.max(0, (side.hp / side.maxHp) * 100)}%`;
+    if (hpText) {
+      hpText.textContent = `${side.hp} / ${side.maxHp}${side.shield > 0 ? ` (+盾${side.shield})` : ""}`;
     }
-  }, 100);
+    if (enFill) enFill.style.width = `${Math.max(0, (side.energy / side.maxEnergy) * 100)}%`;
+    if (stEl) stEl.innerHTML = buildStatusPillsHtml(side);
+
+    for (const act of side.actors) {
+      const scan = document.querySelector(`[data-battle-uid="${act.uid}"] .cd-scanline`);
+      if (scan) scan.style.height = `${Math.min(100, act.pct * 100).toFixed(1)}%`;
+    }
+  };
+
+  updateSide("enemy", frame.enemy);
+  updateSide("player", frame.player);
+}
+
+function stepBattle60fps(now) {
+  if (!battlePlayback || battlePlayback.done) return;
+  const elapsedSec = ((now - battlePlayback.startTime) / 1000) * battlePlayback.speed;
+  const frames = battlePlayback.result.frames;
+  const rawIdx = elapsedSec * 10; // simulation dt = 0.1s
+  const idx0 = Math.min(Math.floor(rawIdx), frames.length - 1);
+  const idx1 = Math.min(idx0 + 1, frames.length - 1);
+  const frac = Math.min(1, Math.max(0, rawIdx - idx0));
+
+  const f0 = frames[idx0];
+  const f1 = frames[idx1];
+
+  // Smoothly interpolate actor CD progress between frames for butter-smooth 60fps scanlines
+  const interpActors = (a0, a1) =>
+    a0.map((a, i) => {
+      const next = a1[i];
+      if (!next) return a;
+      const pct = next.pct < a.pct ? next.pct : a.pct + (next.pct - a.pct) * frac;
+      return { uid: a.uid, pct };
+    });
+
+  const smoothFrame = {
+    player: { ...f0.player, actors: interpActors(f0.player.actors, f1.player.actors) },
+    enemy: { ...f0.enemy, actors: interpActors(f0.enemy.actors, f1.enemy.actors) },
+  };
+
+  applyBattleFrameToDom(smoothFrame, Math.min(battlePlayback.result.duration, elapsedSec));
+
+  // Trigger logs & projectile FX as simulation time passes them
+  const logs = battlePlayback.result.logs;
+  while (battlePlayback.lastLogIdx < logs.length && logs[battlePlayback.lastLogIdx].t <= elapsedSec) {
+    const log = logs[battlePlayback.lastLogIdx++];
+    const ticker = document.getElementById("battle-ticker");
+    if (ticker) ticker.textContent = log.text;
+    if (log.type === "action") {
+      spawnProjectileAndFloat(log, battlePlayback.enemy.units, battlePlayback.playerUnitsSnapshot);
+    }
+  }
+
+  if (idx0 >= frames.length - 1) {
+    finishBattlePlayback();
+  } else {
+    battlePlayback.rafId = requestAnimationFrame(stepBattle60fps);
+  }
 }
 
 function finishBattlePlayback() {
   if (!battlePlayback || battlePlayback.done) return;
-  clearInterval(battlePlayback.timer);
-  battlePlayback.frameIdx = battlePlayback.result.frames.length - 1;
+  if (battlePlayback.rafId) cancelAnimationFrame(battlePlayback.rafId);
   battlePlayback.done = true;
+
+  const lastFrame = battlePlayback.result.frames[battlePlayback.result.frames.length - 1];
+  applyBattleFrameToDom(lastFrame, battlePlayback.result.duration);
+
   const { fused } = advanceAfterBattle(state, battlePlayback.result.win);
   battlePlayback.fused = fused;
   saveRun(state);
-  render();
+
+  if (fused.length > 0) SFX.fuse();
+  else if (battlePlayback.result.win) SFX.win();
+  else SFX.lose();
+
+  const skipBtn = document.getElementById("btn-skip");
+  if (skipBtn) skipBtn.remove();
+
+  const slot = document.getElementById("stamp-slot");
+  if (slot) {
+    slot.innerHTML = `
+      <div class="stamp-overlay">
+        <div class="stamp ${battlePlayback.result.win ? "win" : "lose"}">${
+          battlePlayback.result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"
+        }</div>
+        ${
+          fused.length
+            ? `<div style="color:#4ade80;font-size:12px;font-weight:800;margin-bottom:6px;">职场晋升融合：${fused.join("、")}</div>`
+            : ""
+        }
+        ${
+          state.gameOver
+            ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-bottom:8px;">${
+                state.lives > 0 ? "熬过 8 季，成为职场传奇！" : "部门全员离职，本局结束！"
+              }</div>
+              <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">${ico("refresh")} 再开一局</button>`
+            : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">${ico("next")} 进入第 ${state.round} 季（领预算招人）</button>`
+        }
+      </div>
+    `;
+    bindBattleEndButtons();
+  }
 }
 
 function renderHudTop() {
@@ -207,7 +369,8 @@ function renderHudTop() {
         <div class="round-badge">第 ${state.round}/${state.maxRounds} 季 · ${ico("trophy")} ${state.wins}胜</div>
       </div>
       <div class="hud-group">
-        <button class="btn" id="btn-recipes">${ico("book")} 晋升表</button>
+        <button class="btn" id="btn-mute" title="开关音效">${SFX.muted ? ico("soundOff") : ico("soundOn")}</button>
+        <button class="btn" id="btn-recipes">${ico("book")} 晋升</button>
         <button class="btn" id="btn-reset">${ico("refresh")} 重开</button>
       </div>
     </header>
@@ -237,31 +400,30 @@ function renderBoardCells(unlocked, starKeys = new Set(), isExpand = false, rows
 }
 
 function renderPlacedCards(units, options = {}) {
-  const { isBattle = false, actorProgress = [], selInfo = null, isSocketing = false } = options;
+  const { isBattle = false, selInfo = null, isSocketing = false } = options;
+  const gap = isBattle ? 2 : 3;
+  const pad = isBattle ? 3 : 4;
   return units
     .map((u) => {
       const item = ITEMS[u.itemId];
       const { w, h } = getRotatedDims(item, u.rot);
       const isSel = !isBattle && selInfo && selected?.source === "placed" && selected.uid === u.uid;
       const canSock = !isBattle && isSocketing && (u.sockets?.length || 0) < (item.slots || 0);
-      const act = isBattle ? actorProgress.find((a) => a.uid === u.uid) : null;
-      const pct = act ? Math.round(act.pct * 100) : 0;
 
       const slotsDots = Array.from({ length: item.slots || 0 }, (_, idx) => {
         const sid = u.sockets?.[idx];
-        return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}">${sid ? ico("bolt") : ""}</span>`;
+        return `<span class="socket-dot ${sid ? "filled" : ""}" title="${sid ? ITEMS[sid].name : "空外设槽"}"></span>`;
       }).join("");
 
       return `
         <div class="placed-unit"
           ${isBattle ? `data-battle-uid="${u.uid}"` : `data-placed-uid="${u.uid}"`}
-          style="left:calc(${u.x} * (var(--cell-size) + 2px) + 3px); top:calc(${u.y} * (var(--cell-size) + 2px) + 3px); width:calc(${w} * var(--cell-size) + ${(w - 1) * 2}px); height:calc(${h} * var(--cell-size) + ${(h - 1) * 2}px);">
-          <div class="unit-card ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}">
-            <div class="unit-sockets">${slotsDots}</div>
+          style="left:calc(${u.x} * (var(--cell-size) + ${gap}px) + ${pad}px); top:calc(${u.y} * (var(--cell-size) + ${gap}px) + ${pad}px); width:calc(${w} * var(--cell-size) + ${(w - 1) * gap}px); height:calc(${h} * var(--cell-size) + ${(h - 1) * gap}px);">
+          <div class="unit-card rar-${item.rarity} ${isSel ? "selected" : ""} ${canSock ? "socket-target" : ""}">
             ${getItemArtHtml(item.id)}
-            <div class="unit-cd-badge">${item.cd}s</div>
-            <div class="unit-name-strip">${item.name}</div>
-            ${isBattle ? `<div class="cd-scanline" style="height:${pct}%"></div>` : ""}
+            <div class="unit-cd-gem">${item.cd}s</div>
+            <div class="unit-sockets">${slotsDots}</div>
+            ${isBattle ? `<div class="cd-scanline"></div>` : ""}
           </div>
         </div>
       `;
@@ -291,14 +453,16 @@ function renderPrep() {
           <div class="rc-title" style="background:${meta.color}">${item.name}</div>
           <div class="rc-art-box">
             ${getItemArtHtml(item.id)}
-            <div class="rc-cost-tag">${ico("coin")} ${item.cost}</div>
             <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">${ico("zoom")}</button>
           </div>
-          <div class="rc-size-tag">${item.sizeLabel}${item.cd ? ` · ${item.cd}秒` : ""}</div>
-          <div class="rc-desc">${item.desc}</div>
+          <div class="rc-size-tag">${item.sizeLabel}</div>
+          <div class="rc-body">
+            <div class="rc-cd-col">${item.cd ? `${item.cd}<small>秒</small>` : "外设"}</div>
+            <div class="rc-desc">${highlightDesc(item.desc)}</div>
+          </div>
           <div class="rc-actions">
             <button class="btn" data-lock-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.locked ? ico("lock") : ico("unlock")}</button>
-            <button class="btn btn-gold" data-buy-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.sold ? "已招" : "录用"}</button>
+            <button class="btn btn-gold" data-buy-id="${off.offerId}" ${off.sold ? "disabled" : ""}>${off.sold ? "已招" : `${ico("coin")}${item.cost}`}</button>
           </div>
         </div>
       `;
@@ -307,14 +471,14 @@ function renderPrep() {
 
   const benchHtml =
     state.bench.length === 0
-      ? `<span style="color:#94a3b8;font-size:11px;margin:auto 6px;">候补席空空如也 — 在上方人才市场录用同事或外设后，点选即可放入工位</span>`
+      ? `<span style="color:#94a3b8;font-size:11px;margin:auto 6px;">候补席 — 录用后可直接拖拽进工位，工位同事也可拖回这里</span>`
       : state.bench
           .map((b) => {
             const item = ITEMS[b.itemId];
             const isSel = selected?.source === "bench" && selected.uid === b.uid;
             return `
               <div class="bench-chip ${isSel ? "selected" : ""}" data-bench-uid="${b.uid}">
-                <span style="width:26px;height:26px;display:inline-flex;border-radius:4px;overflow:hidden;">${getItemArtHtml(item.id)}</span>
+                <span style="width:24px;height:24px;display:inline-flex;border-radius:4px;overflow:hidden;">${getItemArtHtml(item.id)}</span>
                 <span>${item.name}</span>
               </div>
             `;
@@ -324,34 +488,38 @@ function renderPrep() {
   return `
     ${renderHudTop()}
     <section class="upper-stage">
+      <div class="scene-banner">
+        <span>人才招募市场 · 简历墙</span>
+        <span style="color:#fde047;">长按卡面查看词条</span>
+      </div>
       ${
         state.pendingEvent
-          ? `<div class="event-strip">⚡ 突发事件【${state.pendingEvent.name}】：${state.pendingEvent.desc}</div>`
+          ? `<div class="event-strip">突发事件【${state.pendingEvent.name}】：${state.pendingEvent.desc}</div>`
           : ""
       }
       ${
         pendingFusions.length > 0
-          ? `<div class="event-strip" style="background:#dcfce7;">✨ 晋升就绪：${pendingFusions.map((f) => f.recipe.label).join("、")}（战后融合）</div>`
+          ? `<div class="event-strip" style="background:#dcfce7;color:#14532d;">晋升就绪：${pendingFusions.map((f) => f.recipe.label).join("、")}（战后融合）</div>`
           : ""
       }
       ${
         showRecipes
-          ? `<div class="event-strip" style="background:#ede9fe;">
-              🎓 晋升融合公式（相邻 1 轮自动进化）：<br/>
+          ? `<div class="event-strip" style="background:#ede9fe;color:#3b0764;">
+              职场晋升融合公式（相邻 1 轮自动进化）：<br/>
               ${RECIPES.map((r) => `• ${r.label}`).join("<br/>")}
             </div>`
           : ""
       }
       <div class="shop-cards-row">${shopHtml}</div>
       <div class="shop-controls">
-        <button class="btn" id="btn-reroll">${ico("refresh")} 刷新简历 (${ico("coin")} 1)</button>
-        <button class="btn btn-red" id="btn-fight" style="font-size:14px;padding:7px 16px;">${ico("sword")} 开始部门交锋</button>
+        <button class="btn" id="btn-reroll">${ico("refresh")} 刷新 (${ico("coin")}1)</button>
+        <button class="btn btn-red" id="btn-fight" style="font-size:13.5px;padding:6px 16px;">${ico("sword")} 开始部门交锋</button>
       </div>
     </section>
 
     <section class="lower-stage">
       <div class="board-toolbar">
-        <button class="btn ${expandMode ? "btn-gold" : ""}" id="btn-expand">${ico("expand")} 扩建工位 (${ico("coin")} ${state.expandCost})</button>
+        <button class="btn ${expandMode ? "btn-gold" : ""}" id="btn-expand">${ico("expand")} 扩建 (${ico("coin")}${state.expandCost})</button>
         <div style="display:flex;gap:6px;">
           ${
             selInfo && selInfo.item.kind === "colleague"
@@ -360,7 +528,7 @@ function renderPrep() {
           }
           ${
             selInfo
-              ? `<button class="btn btn-red" id="btn-sell">${ico("sell")} 跳槽 (+${ico("coin")} ${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
+              ? `<button class="btn btn-red" id="btn-sell">${ico("sell")} 跳槽 (+${ico("coin")}${Math.max(1, Math.floor(selInfo.item.cost * 0.7))})</button>`
               : ""
           }
         </div>
@@ -384,11 +552,11 @@ function renderPrep() {
     <footer class="boss-dock">
       <div class="boss-portrait">${getItemArtHtml("intern")}</div>
       <div style="flex:1;">
-        <div style="font-weight:900;font-size:13px;">我方部门主管</div>
-        <div style="font-size:11px;color:#cbd5e1;">容错警告：${Array.from({ length: Math.max(0, state.lives) }, () => ico("heart")).join("")}</div>
+        <div style="font-weight:900;font-size:13px;color:#f8f0dc;">我方部门主管</div>
+        <div style="font-size:11px;color:#cbd5e1;display:flex;align-items:center;gap:2px;">容错：${Array.from({ length: Math.max(0, state.lives) }, () => ico("heart")).join("")}</div>
       </div>
-        <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
-        ${selInfo ? `选中：${selInfo.item.name}` : `长按卡面或点 ${ico("zoom")} 可放大详情`}
+      <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
+        ${selInfo ? `已选：${selInfo.item.name}` : `点击卡面查看★星标 / 长按放大`}
       </div>
     </footer>
     ${renderZoomModal()}
@@ -396,15 +564,15 @@ function renderPrep() {
 }
 
 const KEYWORD_GLOSSARY = [
-  { match: /精力|发量/, title: "⚡ 发量精力", desc: "部门共用精力，战斗中每秒自然恢复；高耗能同事触发技能需消耗精力，不足时会卡壳。" },
-  { match: /护盾/, title: "🛡️ 业绩护盾", desc: "优先抵消敌方造成的精神内耗伤害，保护部门心态值。" },
-  { match: /内耗/, title: "💢 精神内耗", desc: "直接伤害，先扣护盾再扣心态值（心态归零即全员离职判负）。" },
-  { match: /黑锅/, title: "🍳 黑锅", desc: "持续伤害状态，每层每秒扣减 1 点心态值，可无限叠加。" },
-  { match: /PUA/, title: "📉 PUA", desc: "降速状态，使对方部门全员技能冷却（CD）恢复速度降低 25%。" },
-  { match: /摸鱼/, title: "🐟 摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
-  { match: /画饼/, title: "🥧 画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
-  { match: /⭐/, title: "⭐ 星标工位", desc: "代表人际/汇报辐射格，在工位上选中同事可高亮查看对应格子。" },
-  { match: /镶嵌|外设/, title: "⚡ 外设插槽", desc: "选中或拖放候补席外设到已上阵同事身上即可装配强化；注意：一旦镶嵌无法抠除或拆下！" },
+  { match: /精力|发量/, title: "发量精力", desc: "部门共用精力，战斗中每秒自然恢复；高耗能同事触发技能需消耗精力，不足时会卡壳。" },
+  { match: /护盾/, title: "业绩护盾", desc: "优先抵消敌方造成的精神内耗伤害，保护部门心态值。" },
+  { match: /内耗/, title: "精神内耗", desc: "直接伤害，先扣护盾再扣心态值（心态归零即全员离职判负）。" },
+  { match: /黑锅/, title: "黑锅", desc: "持续伤害状态，每层每秒扣减 1 点心态值，可无限叠加。" },
+  { match: /PUA/, title: "PUA", desc: "降速状态，使对方部门全员技能冷却（CD）恢复速度降低 25%。" },
+  { match: /摸鱼/, title: "摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
+  { match: /画饼/, title: "画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
+  { match: /⭐/, title: "星标工位", desc: "代表人际/汇报辐射格，在工位上选中同事可高亮查看对应格子。" },
+  { match: /镶嵌|外设/, title: "外设插槽", desc: "选中或拖放候补席外设到已上阵同事身上即可装配强化；注意：一旦镶嵌无法抠除或拆下！" },
 ];
 
 function renderZoomModal() {
@@ -422,19 +590,21 @@ function renderZoomModal() {
           <span style="background:${meta.bg};color:${meta.color};border:1.5px solid #000;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:900;">${meta.label} · ${item.sizeLabel}</span>
         </div>
         <div class="zoom-art">${getItemArtHtml(item.id)}</div>
-        <div style="font-size:12px;font-weight:800;margin-bottom:4px;">
-          💰 预算 ${item.cost} ${item.cd ? `· ⏱️ CD ${item.cd}秒` : ""} ${item.energyCost ? `· ⚡ 耗精力 ${item.energyCost}` : ""}
+        <div style="font-size:12px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+          <span>${ico("coin")} 预算 ${item.cost}</span>
+          ${item.cd ? `<span>CD ${item.cd}秒</span>` : ""}
+          ${item.energyCost ? `<span>${ico("bolt")} 耗精力 ${item.energyCost}</span>` : ""}
         </div>
-        <div style="font-size:12px;line-height:1.45;color:#1e293b;">${item.desc}</div>
+        <div style="font-size:12px;line-height:1.45;">${highlightDesc(item.desc)}</div>
         ${
           zoomSockets.length
-            ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#1d4ed8;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}</div>`
+            ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#1d4ed8;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}（不可抠除）</div>`
             : ""
         }
         ${
           matchedTerms.length
             ? `<div class="zoom-glossary">
-                <strong style="color:#0f172a;">📖 词条解释：</strong>
+                <strong style="color:#0f172a;">词条解释：</strong>
                 ${matchedTerms.map((t) => `<div><strong>${t.title}</strong>：${t.desc}</div>`).join("")}
               </div>`
             : ""
@@ -445,115 +615,80 @@ function renderZoomModal() {
   `;
 }
 
-function renderBattleMarkup() {
-  const { result, enemy, frameIdx, done, fused, playerUnitsSnapshot } = battlePlayback;
-  const frame = result.frames[Math.min(frameIdx, result.frames.length - 1)];
-  const logs = result.logs.filter((l) => l.t <= frame.t);
-  const lastLog = logs[logs.length - 1]?.text || "双方部门正在工位就位...";
-
+function renderBattleShell() {
+  const { enemy, playerUnitsSnapshot } = battlePlayback;
   const enemyUnlocked = new Set();
   for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) enemyUnlocked.add(`${x},${y}`);
   const playerUnlocked = getUnlockedSet(state);
 
-  const statusHtml = (side) => `
-    <div class="status-pills">
-      ${side.shield > 0 ? `<span class="st-tag">${ico("shield")} 护盾 ${side.shield}</span>` : ""}
-      ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">${ico("pan")} 黑锅 ${side.poison}</span>` : ""}
-      ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">${ico("pie")} 画饼 ${side.pie}</span>` : ""}
-      ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">${ico("fish")} 摸鱼 ${side.slack}</span>` : ""}
-      ${side.pua > 0 ? `<span class="st-tag" style="color:#c084fc;">${ico("pua")} PUA</span>` : ""}
-    </div>
-  `;
-
-  return `
+  app.innerHTML = `
     ${renderHudTop()}
-    <section class="upper-stage" style="background:linear-gradient(180deg,#2a1f2d 0%,#3a2632 100%);">
+    <section class="upper-stage" style="background:linear-gradient(180deg,#2a1b24 0%,#1f141b 100%);">
       <div class="battle-enemy-head">
         <div style="display:flex;align-items:center;gap:8px;">
-          <div class="boss-portrait" style="width:42px;height:42px;">${getItemArtHtml("pie_director")}</div>
+          <div class="boss-portrait" style="width:40px;height:40px;">${getItemArtHtml("pie_director")}</div>
           <div>
-            <div style="font-weight:900;font-size:13px;">🔴 ${enemy.name}</div>
-            <div style="font-size:11px;color:#fda4af;">交锋时间 ${frame.t.toFixed(1)}s ${frame.t >= 24 ? "🔥996死线" : ""}</div>
+            <div style="font-weight:900;font-size:13px;color:#fecaca;">${enemy.name}</div>
+            <div id="battle-clock" style="font-size:11px;color:#fda4af;">交锋时间 0.0s</div>
           </div>
         </div>
         <div>
-          ${!done ? `<button class="btn" id="btn-skip">⏩ 跳过</button>` : ""}
+          <button class="btn" id="btn-skip">跳过动画</button>
         </div>
       </div>
 
-      <div class="battle-board" style="grid-template-rows:repeat(4,var(--cell-size));width:fit-content;">
+      <div class="battle-board" style="width:fit-content;">
         ${renderBoardCells(enemyUnlocked, new Set(), false, 4)}
-        ${renderPlacedCards(enemy.units, { isBattle: true, actorProgress: frame.enemy.actors })}
+        ${renderPlacedCards(enemy.units, { isBattle: true })}
       </div>
 
       <div class="hp-bar-wrap">
         <div class="hp-bar" id="enemy-hp-bar">
-          <div class="hp-fill" style="width:${(frame.enemy.hp / frame.enemy.maxHp) * 100}%"></div>
-          <div class="hp-text">${frame.enemy.hp} / ${frame.enemy.maxHp} ${frame.enemy.shield > 0 ? `(+🛡️${frame.enemy.shield})` : ""}</div>
+          <div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div>
+          <div class="hp-text" id="enemy-hp-text">${enemy.hp} / ${enemy.hp}</div>
         </div>
-        <div class="energy-mini"><div class="energy-fill" style="width:${(frame.enemy.energy / frame.enemy.maxEnergy) * 100}%"></div></div>
-        ${statusHtml(frame.enemy)}
+        <div class="energy-mini"><div class="energy-fill" id="enemy-en-fill" style="width:50%"></div></div>
+        <div class="status-pills" id="enemy-status"></div>
       </div>
     </section>
 
     <section class="lower-stage">
-      ${
-        done
-          ? `<div class="stamp-overlay">
-              <div class="stamp ${result.win ? "win" : "lose"}">${result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"}</div>
-              ${fused.length ? `<div style="color:#4ade80;font-size:12px;font-weight:800;margin-bottom:6px;">🎉 晋升融合：${fused.join("、")}</div>` : ""}
-              ${
-                state.gameOver
-                  ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-bottom:8px;">${
-                      state.lives > 0 ? "🏆 熬过 8 季，成为职场传奇！" : "💼 部门全员离职，本局结束！"
-                    }</div>
-                    <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">${ico("refresh")} 再开一局</button>`
-                  : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">${ico("next")} 进入第 ${state.round} 季（领预算招人）</button>`
-              }
-            </div>`
-          : ""
-      }
+      <div id="stamp-slot" style="width:100%;display:flex;justify-content:center;"></div>
 
       <div class="battle-board" style="width:fit-content;">
         ${renderBoardCells(playerUnlocked, new Set(), false, GRID_ROWS)}
-        ${renderPlacedCards(playerUnitsSnapshot, { isBattle: true, actorProgress: frame.player.actors })}
+        ${renderPlacedCards(playerUnitsSnapshot, { isBattle: true })}
       </div>
 
       <div class="hp-bar-wrap">
         <div class="hp-bar" id="player-hp-bar">
-          <div class="hp-fill" style="width:${(frame.player.hp / frame.player.maxHp) * 100}%"></div>
-          <div class="hp-text">${frame.player.hp} / ${frame.player.maxHp} ${frame.player.shield > 0 ? `(+🛡️${frame.player.shield})` : ""}</div>
+          <div class="hp-fill" id="player-hp-fill" style="width:100%"></div>
+          <div class="hp-text" id="player-hp-text">${state.hp} / ${state.hp}</div>
         </div>
-        <div class="energy-mini"><div class="energy-fill" style="width:${(frame.player.energy / frame.player.maxEnergy) * 100}%"></div></div>
-        ${statusHtml(frame.player)}
+        <div class="energy-mini"><div class="energy-fill" id="player-en-fill" style="width:50%"></div></div>
+        <div class="status-pills" id="player-status"></div>
       </div>
 
-      <div class="battle-ticker">📢 ${lastLog}</div>
+      <div class="battle-ticker" id="battle-ticker">双方部门正在工位就位...</div>
     </section>
   `;
-}
 
-function renderBattleOnly() {
-  app.innerHTML = renderBattleMarkup();
-  bindBattleEvents();
-}
-
-function bindBattleEvents() {
-  document.getElementById("btn-reset")?.addEventListener("click", () => {
-    if (battlePlayback?.timer) clearInterval(battlePlayback.timer);
-    clearRun();
-    state = createNewRun();
-    phase = "prep";
-    selected = null;
-    render();
+  bindHudButtons();
+  document.getElementById("btn-skip")?.addEventListener("click", () => {
+    SFX.tap();
+    finishBattlePlayback();
   });
-  document.getElementById("btn-skip")?.addEventListener("click", finishBattlePlayback);
+}
+
+function bindBattleEndButtons() {
   document.getElementById("btn-next-round")?.addEventListener("click", () => {
+    SFX.tap();
     phase = "prep";
     battlePlayback = null;
     render();
   });
   document.getElementById("btn-restart-end")?.addEventListener("click", () => {
+    SFX.tap();
     clearRun();
     state = createNewRun();
     phase = "prep";
@@ -562,30 +697,42 @@ function bindBattleEvents() {
   });
 }
 
-function render() {
-  if (phase === "battle" && battlePlayback) {
-    renderBattleOnly();
-    return;
-  }
-
-  app.innerHTML = renderPrep();
+function bindHudButtons() {
+  document.getElementById("btn-mute")?.addEventListener("click", () => {
+    SFX.toggleMute();
+    const btn = document.getElementById("btn-mute");
+    if (btn) btn.innerHTML = SFX.muted ? ico("soundOff") : ico("soundOn");
+  });
 
   document.getElementById("btn-recipes")?.addEventListener("click", () => {
+    SFX.tap();
     showRecipes = !showRecipes;
-    render();
+    if (phase === "prep") render();
   });
 
   document.getElementById("btn-reset")?.addEventListener("click", () => {
+    SFX.tap();
+    if (battlePlayback?.rafId) cancelAnimationFrame(battlePlayback.rafId);
     clearRun();
     state = createNewRun();
+    phase = "prep";
+    battlePlayback = null;
     selected = null;
     expandMode = false;
     saveRun(state);
     render();
   });
+}
+
+function render() {
+  if (phase === "battle" && battlePlayback) return;
+
+  app.innerHTML = renderPrep();
+  bindHudButtons();
 
   document.getElementById("btn-fight")?.addEventListener("click", startBattle);
   document.getElementById("btn-expand")?.addEventListener("click", () => {
+    SFX.tap();
     expandMode = !expandMode;
     selected = null;
     render();
@@ -595,7 +742,8 @@ function render() {
     if (!selected) return;
     const res = sellUnit(state, selected.uid);
     if (res.ok) {
-      showToast(`同事跳槽成功，收回 💰${res.refund}！`);
+      SFX.coin();
+      showToast(`同事跳槽成功，收回 ${res.refund} 预算！`);
       selected = null;
       saveRun(state);
       render();
@@ -604,13 +752,17 @@ function render() {
   document.getElementById("btn-reroll")?.addEventListener("click", () => {
     const res = rerollShop(state);
     if (!res.ok) showToast(res.reason);
-    else saveRun(state);
+    else {
+      SFX.refresh();
+      saveRun(state);
+    }
     render();
   });
 
   document.querySelectorAll("[data-zoom-id]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
+      SFX.tap();
       zoomItemId = btn.dataset.zoomId;
       zoomSockets = [];
       render();
@@ -618,6 +770,7 @@ function render() {
   });
 
   document.getElementById("btn-close-zoom")?.addEventListener("click", () => {
+    SFX.tap();
     zoomItemId = null;
     zoomSockets = [];
     render();
@@ -630,13 +783,14 @@ function render() {
     }
   });
 
-  // 长按 320ms 放大查看（支持手机端和电脑端）
+  // 长按 320ms 放大查看
   let pressTimer = null;
   const attachLongPress = (el, getTarget) => {
     el.addEventListener("pointerdown", () => {
       pressTimer = setTimeout(() => {
         const t = getTarget();
         if (t) {
+          SFX.tap();
           zoomItemId = t.itemId;
           zoomSockets = t.sockets || [];
           render();
@@ -670,6 +824,7 @@ function render() {
         showToast(res.reason);
         return;
       }
+      SFX.coin();
       selected = { source: "bench", uid: res.unit.uid, rot: 0 };
       expandMode = false;
       saveRun(state);
@@ -679,6 +834,7 @@ function render() {
 
   document.querySelectorAll("[data-lock-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      SFX.tap();
       toggleLockOffer(state, btn.dataset.lockId);
       saveRun(state);
       render();
@@ -756,9 +912,8 @@ function render() {
           if (item.kind === "colleague") {
             ghost.style.width = `${Math.round(w * cellW)}px`;
             ghost.style.height = `${Math.round(h * cellH)}px`;
-            ghost.innerHTML = `<div class="unit-card selected" style="width:100%;height:100%;">
+            ghost.innerHTML = `<div class="unit-card rar-${item.rarity} selected" style="width:100%;height:100%;">
               ${getItemArtHtml(item.id)}
-              <div class="unit-name-strip">${item.name}</div>
             </div>`;
           } else {
             ghost.innerHTML = `<div class="bench-chip selected" style="padding:5px 8px;">
@@ -827,6 +982,7 @@ function render() {
             const res = socketPeripheral(state, activeDrag.uid, targetUid);
             if (!res.ok) showToast(res.reason);
             else {
+              SFX.snap();
               showToast(`已为同事装配【${item.name}】（已锁定，不可抠除）！`);
               selected = null;
               saveRun(state);
@@ -836,6 +992,7 @@ function render() {
         } else if (activeDrag.source === "placed" && isOverBench(ev.clientX, ev.clientY)) {
           const res = returnToBench(state, activeDrag.uid);
           if (res.ok) {
+            SFX.tap();
             showToast(`已将【${item.name}】调回候补席`);
             selected = null;
             saveRun(state);
@@ -848,10 +1005,11 @@ function render() {
           if (cell) {
             const res =
               activeDrag.source === "bench"
-                ? placeFromBench(state, activeDrag.uid, cell.x, cell.y, activeDrag.rot || 0)
-                : movePlaced(state, activeDrag.uid, cell.x, cell.y, activeDrag.rot || 0);
+                ? placeFromBench(state, activeDrag.uid, cell.x, cell.y, rot)
+                : movePlaced(state, activeDrag.uid, cell.x, cell.y, rot);
             if (!res.ok) showToast(res.reason);
             else {
+              SFX.snap();
               selected = null;
               saveRun(state);
             }
@@ -872,6 +1030,7 @@ function render() {
     if (b) startDragListener(el, { source: "bench", uid: b.uid, itemId: b.itemId, rot: 0 });
     el.addEventListener("click", () => {
       if (suppressNextClick) return;
+      SFX.tap();
       const uid = el.dataset.benchUid;
       if (selected?.source === "bench" && selected.uid === uid) {
         selected = null;
@@ -895,6 +1054,7 @@ function render() {
         const res = socketPeripheral(state, selInfo.uid, uid);
         if (!res.ok) showToast(res.reason);
         else {
+          SFX.snap();
           showToast(`已为同事装配【${selInfo.item.name}】（已锁定，不可抠除）！`);
           selected = null;
           saveRun(state);
@@ -903,6 +1063,7 @@ function render() {
         return;
       }
 
+      SFX.tap();
       if (selected?.source === "placed" && selected.uid === uid) {
         selected = null;
       } else {
@@ -923,6 +1084,7 @@ function render() {
         const res = expandCell(state, x, y);
         if (!res.ok) showToast(res.reason);
         else {
+          SFX.coin();
           showToast("工位扩建成功！");
           saveRun(state);
         }
@@ -935,6 +1097,7 @@ function render() {
         const res = placeFromBench(state, selected.uid, x, y, selected.rot || 0);
         if (!res.ok) showToast(res.reason);
         else {
+          SFX.snap();
           selected = null;
           saveRun(state);
         }
@@ -943,6 +1106,7 @@ function render() {
         const res = movePlaced(state, selected.uid, x, y, selected.rot || 0);
         if (!res.ok) showToast(res.reason);
         else {
+          SFX.snap();
           selected = null;
           saveRun(state);
         }
