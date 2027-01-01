@@ -1,10 +1,22 @@
 // Pure ES6 auto-battle engine (zero DOM dependencies)
+// Supports heal, lifesteal, regen, poison, PUA, slack, pie, hero passives & department synergies
 import { ITEMS } from "../data/items.js";
+import { DEPT_SYNERGIES } from "../data/heroes.js";
 import { getStarNeighbors } from "./grid.js";
 
 export const BASE_MAX_ENERGY = 20;
 export const BASE_ENERGY_REGEN = 1.6;
 export const OVERTIME_START = 24.0;
+
+export function computeActiveSynergies(placedUnits) {
+  const counts = {};
+  for (const u of placedUnits) {
+    const dept = ITEMS[u.itemId]?.dept;
+    if (!dept || dept === "外设") continue;
+    counts[dept] = (counts[dept] || 0) + 1;
+  }
+  return DEPT_SYNERGIES.filter((s) => (counts[s.dept] || 0) >= s.need);
+}
 
 function computeSocketBonuses(unit) {
   const bonuses = {
@@ -29,6 +41,15 @@ function computeSocketBonuses(unit) {
 }
 
 function createTeamState(name, maxHp, placedUnits, event = null, passive = null) {
+  const synergies = computeActiveSynergies(placedUnits);
+  const synFlatDmg = synergies.reduce((sum, s) => sum + (s.bonus.flatDmgAll || 0), 0);
+  const synCdMult = synergies.reduce((m, s) => m * (s.bonus.cdMultAll || 1), 1);
+  const synShieldAdd = synergies.reduce((sum, s) => sum + (s.bonus.shieldMultAdd || 0), 0);
+  const synStartRegen = synergies.reduce((sum, s) => sum + (s.bonus.startRegen || 0), 0);
+  const synStartSlack = synergies.reduce((sum, s) => sum + (s.bonus.startSlack || 0), 0);
+  const synStartPie = synergies.reduce((sum, s) => sum + (s.bonus.startPie || 0), 0);
+  const synEnemyPoison = synergies.reduce((sum, s) => sum + (s.bonus.enemyStartPoison || 0), 0);
+
   const hpMult = event?.hpMult || 1;
   const finalHp = Math.round(maxHp * hpMult);
   const maxEnergy = BASE_MAX_ENERGY + (passive?.maxEnergyBonus || 0);
@@ -41,7 +62,7 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
     extraRegen += sock.energyRegen;
     const neighbors = getStarNeighbors(placedUnits, u);
 
-    let cdMult = sock.cdMult * (event?.cdMult || 1);
+    let cdMult = sock.cdMult * (event?.cdMult || 1) * synCdMult;
     if (def.effect?.starCdBonus) {
       const hasSenior = neighbors.some((n) => {
         const nd = ITEMS[n.itemId];
@@ -66,29 +87,37 @@ function createTeamState(name, maxHp, placedUnits, event = null, passive = null)
       triggers: 0,
       dmgDealt: 0,
       shieldGiven: 0,
+      healed: 0,
     };
   });
+
+  const startPie = (passive?.startPie || 0) + synStartPie;
 
   return {
     name,
     hp: finalHp,
     maxHp: finalHp,
     shield: 0,
-    shieldMult: passive?.shieldMult || 1,
+    shieldMult: (passive?.shieldMult || 1) + synShieldAdd,
+    healMult: passive?.healMult || 1,
+    flatDmgBonus: synFlatDmg,
+    enemyStartPoison: (passive?.enemyStartPoison || 0) + synEnemyPoison,
     energy: startEnergy,
     maxEnergy,
     energyRegen: BASE_ENERGY_REGEN + extraRegen,
     poison: 0,
+    regen: (passive?.startRegen || 0) + synStartRegen,
     pua: 0,
-    slack: passive?.startSlack || 0,
-    pie: 0,
-    pieTimer: 0,
-    poisonTick: 0,
+    slack: (passive?.startSlack || 0) + synStartSlack,
+    pie: startPie,
+    pieTimer: startPie > 0 ? 5.0 : 0,
+    secondTick: 0,
+    synergies,
     actors,
   };
 }
 
-function applyDamage(target, amount, logs, time, sourceName, rng) {
+function applyDamage(target, amount, logs, time, sourceName) {
   if (amount <= 0) return 0;
   if (target.slack > 0) {
     target.slack -= 1;
@@ -105,6 +134,14 @@ function applyDamage(target, amount, logs, time, sourceName, rng) {
     target.hp = Math.max(0, target.hp - rem);
   }
   return amount;
+}
+
+function applyHeal(target, amount) {
+  if (amount <= 0 || target.hp <= 0) return 0;
+  const finalAmt = Math.round(amount * target.healMult);
+  const before = target.hp;
+  target.hp = Math.min(target.maxHp, target.hp + finalAmt);
+  return Math.max(0, target.hp - before);
 }
 
 /**
@@ -126,6 +163,10 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
     enemySide.passive || null
   );
 
+  // Apply opening enemy poison from passives/synergies
+  if (player.enemyStartPoison > 0) enemy.poison += player.enemyStartPoison;
+  if (enemy.enemyStartPoison > 0) player.poison += enemy.enemyStartPoison;
+
   const logs = [];
   const frames = [];
   const dt = 0.1;
@@ -133,7 +174,10 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
   const delayStart = event?.delayStart || 0;
 
   if (event) {
-    logs.push({ t: 0, type: "event", text: `⚡ 突发事件【${event.name}】：${event.desc}` });
+    logs.push({ t: 0, type: "event", text: `突发事件【${event.name}】：${event.desc}` });
+  }
+  if (player.synergies.length > 0) {
+    logs.push({ t: 0, type: "synergy", text: `部门羁绊生效：${player.synergies.map((s) => s.label).join("、")}` });
   }
 
   let t = 0;
@@ -149,6 +193,7 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
         energy: Number(player.energy.toFixed(1)),
         maxEnergy: player.maxEnergy,
         poison: player.poison,
+        regen: player.regen,
         pua: Number(player.pua.toFixed(1)),
         slack: player.slack,
         pie: player.pie,
@@ -161,6 +206,7 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
         energy: Number(enemy.energy.toFixed(1)),
         maxEnergy: enemy.maxEnergy,
         poison: enemy.poison,
+        regen: enemy.regen,
         pua: Number(enemy.pua.toFixed(1)),
         slack: enemy.slack,
         pie: enemy.pie,
@@ -176,36 +222,36 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
     const isOvertime = t >= OVERTIME_START;
     if (isOvertime && !overtimeNotified) {
       overtimeNotified = true;
-      logs.push({ t, type: "overtime", text: "🔥 进入【996 死线时刻】！全员加速，心态持续流失！" });
+      logs.push({ t, type: "overtime", text: "进入【996 死线时刻】！全员加速，心态持续流失！" });
     }
 
     for (const [self, foe] of [[player, enemy], [enemy, player]]) {
-      // Energy regen
       self.energy = Math.min(self.maxEnergy, self.energy + self.energyRegen * dt);
 
-      // Decay PUA & Pie
       if (self.pua > 0) self.pua = Math.max(0, self.pua - dt);
       if (self.pieTimer > 0) {
         self.pieTimer = Math.max(0, self.pieTimer - dt);
         if (self.pieTimer === 0) self.pie = 0;
       }
 
-      // Poison (黑锅) tick every 1.0s
-      self.poisonTick += dt;
-      if (self.poisonTick >= 1.0) {
-        self.poisonTick -= 1.0;
+      // Per-second ticks: regen (再生), poison (黑锅), overtime
+      self.secondTick += dt;
+      if (self.secondTick >= 1.0) {
+        self.secondTick -= 1.0;
+        if (self.regen > 0 && self.hp > 0) {
+          applyHeal(self, self.regen);
+        }
         if (self.poison > 0) {
-          applyDamage(self, self.poison, logs, t, "黑锅结算", rng);
+          applyDamage(self, self.poison, logs, t, "黑锅结算");
         }
         if (isOvertime) {
           const otDmg = Math.max(2, Math.floor((t - OVERTIME_START) / 2) + 2);
-          applyDamage(self, otDmg, logs, t, "996 加班消耗", rng);
+          applyDamage(self, otDmg, logs, t, "996 加班消耗");
         }
       }
 
       if (t < delayStart || self.hp <= 0 || foe.hp <= 0) continue;
 
-      // Speed modifier
       const hasPptAmp = self.shield > 0 && self.actors.some((a) => a.def.effect?.amplifyPieWithShield);
       const pieBonus = self.pie > 0 ? (hasPptAmp ? 0.4 * self.pie : 0.2 * self.pie) : 0;
       const puaPenalty = self.pua > 0 ? 0.25 : 0;
@@ -217,7 +263,6 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
         if (actor.timer >= actor.baseCd) {
           const eCost = actor.def.energyCost || 0;
           if (self.energy < eCost) {
-            // Out of energy: stall slightly
             actor.timer = actor.baseCd * 0.75;
             continue;
           }
@@ -226,24 +271,41 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
           actor.triggers += 1;
 
           const eff = actor.def.effect || {};
-          const dmg = (eff.dmg || 0) + actor.sock.flatDmg;
+          const baseDmg = (eff.dmg || 0) + actor.sock.flatDmg;
+          const dmg = baseDmg > 0 ? baseDmg + self.flatDmgBonus : 0;
           const rawShield = (eff.shield || 0) + actor.sock.flatShield;
           const shield = rawShield > 0 ? Math.round(rawShield * self.shieldMult) : 0;
+          let healedTotal = 0;
 
           if (shield > 0) {
             self.shield += shield;
             actor.shieldGiven += shield;
           }
+          if (eff.heal) {
+            healedTotal += applyHeal(self, eff.heal);
+          }
           if (dmg > 0) {
-            const dealt = applyDamage(foe, dmg, logs, t, actor.name, rng);
+            const dealt = applyDamage(foe, dmg, logs, t, actor.name);
             actor.dmgDealt += dealt;
+            if (eff.lifesteal && dealt > 0) {
+              healedTotal += applyHeal(self, Math.ceil(dealt * eff.lifesteal));
+            }
+          }
+          if (healedTotal > 0) {
+            actor.healed += healedTotal;
+          }
+          if (eff.regen) {
+            self.regen += eff.regen;
           }
           if (eff.poison) {
             foe.poison += eff.poison;
           }
+          if (eff.cleansePoison && self.poison > 0) {
+            self.poison = Math.max(0, self.poison - eff.cleansePoison);
+          }
           if (eff.pua) {
             const resisted = foe.actors.some((a) => a.sock.resistPua) && rng() < 0.35;
-            if (!resisted) foe.pua = Math.min(5, foe.pua + 2.5);
+            if (!resisted) foe.pua = Math.min(5, foe.pua + 2.5 * eff.pua);
           }
           if (eff.energyGain) {
             self.energy = Math.min(self.maxEnergy, self.energy + eff.energyGain);
@@ -259,7 +321,6 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
             const moved = Math.min(self.poison, eff.reflectPoison);
             self.poison -= moved;
             foe.poison += moved;
-            logs.push({ t, type: "skill", text: `🍳 [${self.name}] ${actor.name} 把 ${moved} 层黑锅甩给了对方！` });
           }
           if (eff.stealBuff && (foe.pie > 0 || foe.slack > 0)) {
             if (foe.pie > 0) {
@@ -287,13 +348,13 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
             self.slack += 1;
           }
 
-          if (dmg > 0 || shield > 0 || eff.poison) {
+          if (dmg > 0 || shield > 0 || healedTotal > 0 || eff.poison || eff.regen) {
             logs.push({
               t,
               type: "action",
               side: self === player ? "player" : "enemy",
               actorUid: actor.uid,
-              text: `${self === player ? "🔵" : "🔴"} ${actor.name}：${dmg ? `内耗-${dmg} ` : ""}${shield ? `护盾+${shield} ` : ""}${eff.poison ? `黑锅+${eff.poison}` : ""}`,
+              text: `${actor.name}：${dmg ? `内耗-${dmg} ` : ""}${shield ? `护盾+${shield} ` : ""}${healedTotal ? `回血+${healedTotal} ` : ""}${eff.poison ? `黑锅+${eff.poison} ` : ""}${eff.regen ? `再生+${eff.regen}` : ""}`.trim(),
             });
           }
         }
@@ -311,8 +372,9 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
       name: a.name,
       dmgDealt: a.dmgDealt,
       shieldGiven: a.shieldGiven,
+      healed: a.healed,
       triggers: a.triggers,
-      score: a.dmgDealt + a.shieldGiven,
+      score: a.dmgDealt + a.shieldGiven + a.healed,
     }))
     .sort((a, b) => b.score - a.score);
 

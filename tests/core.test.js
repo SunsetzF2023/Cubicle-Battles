@@ -128,23 +128,33 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(res.mvpStats[0].dmgDealt).toBeGreaterThan(0);
   });
 
-  it("applies Hero passive bonuses in battle", () => {
+  it("applies Hero passive bonuses, heal/lifesteal/regen, and BG shop filtering", async () => {
+    const { getShopPoolForHero } = await import("../src/core/shop.js");
+    const ebgPool = getShopPoolForHero("ebg");
+    expect(ebgPool.some((i) => i.id === "sales_wang")).toBe(true);
+    expect(ebgPool.some((i) => i.id === "temp_zhao")).toBe(true);
+    expect(ebgPool.some((i) => i.id === "overtime_coder")).toBe(false); // TEG exclusive!
+
     const res = simulateBattle(
       {
         name: "产品部画饼总监",
         hp: 60,
-        passive: { shieldMult: 1.2, startSlack: 2 },
-        units: [{ uid: "p1", itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] }],
+        passive: { shieldMult: 1.2, startSlack: 2, startRegen: 2 },
+        units: [
+          { uid: "p1", itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] },
+          { uid: "p2", itemId: "credit_stealer", x: 2, y: 1, rot: 0, sockets: [] },
+        ],
       },
       {
         name: "敌方",
         hp: 40,
-        units: [{ uid: "e1", itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] }],
+        units: [{ uid: "e1", itemId: "summer_intern", x: 1, y: 1, rot: 0, sockets: [] }],
       },
       null,
       () => 0.5
     );
     expect(res.frames[0].player.slack).toBe(2);
-    expect(res.mvpStats[0].shieldGiven % 6).toBe(0); // 5 * 1.2 = 6 per trigger
+    expect(res.frames[0].player.regen).toBe(2);
+    expect(res.win).toBe(true);
   });
 });

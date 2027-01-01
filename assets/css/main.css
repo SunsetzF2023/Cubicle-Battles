@@ -349,6 +349,25 @@ body {
 .kw-pie { color: #b45309; font-weight: 900; }
 .kw-slack { color: #0f766e; font-weight: 900; }
 .kw-pua { color: #7e22ce; font-weight: 900; }
+.kw-heal { color: #16a34a; font-weight: 900; }
+
+.synergy-bar {
+  width: 100%;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.syn-pill {
+  background: linear-gradient(180deg, #3b2d18 0%, #241a0d 100%);
+  border: 1.5px solid var(--brass);
+  color: var(--gold);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 900;
+}
 
 .rc-actions {
   display: flex;
@@ -926,6 +945,10 @@ body {
 
 .float-num.shield {
   color: #38bdf8;
+}
+
+.float-num.heal {
+  color: #4ade80;
 }
 
 @keyframes floatUp {

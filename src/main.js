@@ -13,7 +13,7 @@ import {
   getStarCells,
   isAdjacentToUnlocked,
 } from "./core/grid.js";
-import { simulateBattle } from "./core/battle.js";
+import { computeActiveSynergies, simulateBattle } from "./core/battle.js";
 import {
   advanceAfterBattle,
   buyOffer,
@@ -78,7 +78,8 @@ function highlightDesc(text) {
     .replace(/(「?黑锅」?|\d+\s*层「?黑锅」?)/g, '<span class="kw-poison">$1</span>')
     .replace(/(「?画饼」?)/g, '<span class="kw-pie">$1</span>')
     .replace(/(「?摸鱼」?)/g, '<span class="kw-slack">$1</span>')
-    .replace(/(「?PUA」?)/g, '<span class="kw-pua">$1</span>');
+    .replace(/(「?PUA」?)/g, '<span class="kw-pua">$1</span>')
+    .replace(/(「?吸血」?|「?再生」?|回复\s*\d+\s*点心态值)/g, '<span class="kw-heal">$1</span>');
 }
 
 function triggerClass(el, cls, ms = 270) {
@@ -97,16 +98,19 @@ function spawnProjectileAndFloat(log, enemyUnits, playerUnits) {
   const targetHpEl = document.getElementById(isPlayer ? "enemy-hp-bar" : "player-hp-bar");
   if (!actorEl || !targetHpEl) return;
 
-  const isShieldOnly = log.text.includes("护盾+") && !log.text.includes("内耗-") && !log.text.includes("黑锅+");
+  const isSupportOnly =
+    (log.text.includes("护盾+") || log.text.includes("回血+") || log.text.includes("再生+")) &&
+    !log.text.includes("内耗-") &&
+    !log.text.includes("黑锅+");
   const aRect = actorEl.getBoundingClientRect();
-  const tRect = isShieldOnly ? aRect : targetHpEl.getBoundingClientRect();
+  const tRect = isSupportOnly ? aRect : targetHpEl.getBoundingClientRect();
 
   const allUnits = isPlayer ? playerUnits : enemyUnits;
   const actorUnit = allUnits.find((u) => u.uid === log.actorUid);
 
   // Card lunge animation
   triggerClass(actorEl.querySelector(".unit-card"), isPlayer ? "lunge-up" : "lunge-down", 260);
-  if (isShieldOnly) {
+  if (isSupportOnly) {
     SFX.shield();
   } else {
     SFX.fire();
@@ -114,9 +118,10 @@ function spawnProjectileAndFloat(log, enemyUnits, playerUnits) {
 
   const cleanText = log.text.replace(/^.*?：/, "").trim();
 
-  if (isShieldOnly) {
+  if (isSupportOnly) {
     const num = document.createElement("div");
-    num.className = "float-num shield";
+    const isHeal = log.text.includes("回血+") || log.text.includes("再生+");
+    num.className = `float-num ${isHeal ? "heal" : "shield"}`;
     num.textContent = cleanText;
     num.style.left = `${aRect.left + aRect.width / 2}px`;
     num.style.top = `${aRect.top}px`;
@@ -242,6 +247,7 @@ function startBattle() {
 function buildStatusPillsHtml(side) {
   return `
     ${side.shield > 0 ? `<span class="st-tag">${ico("shield")} 护盾 ${side.shield}</span>` : ""}
+    ${side.regen > 0 ? `<span class="st-tag" style="color:#4ade80;">${ico("heart")} 再生 ${side.regen}</span>` : ""}
     ${side.poison > 0 ? `<span class="st-tag" style="color:#f87171;">${ico("pan")} 黑锅 ${side.poison}</span>` : ""}
     ${side.pie > 0 ? `<span class="st-tag" style="color:#fde047;">${ico("pie")} 画饼 ${side.pie}</span>` : ""}
     ${side.slack > 0 ? `<span class="st-tag" style="color:#5eead4;">${ico("fish")} 摸鱼 ${side.slack}</span>` : ""}
@@ -483,7 +489,7 @@ function renderPrep() {
             ${getItemArtHtml(item.id)}
             <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">${ico("zoom")}</button>
           </div>
-          <div class="rc-size-tag">${item.sizeLabel}</div>
+          <div class="rc-size-tag">${item.dept || "通用"} · ${item.sizeLabel}</div>
           <div class="rc-body">
             <div class="rc-cd-col">${item.cd ? `${item.cd}<small>秒</small>` : "外设"}</div>
             <div class="rc-desc">${highlightDesc(item.desc)}</div>
@@ -550,8 +556,8 @@ function renderPrep() {
           ? routeChoicesHtml
           : `
       <div class="scene-banner">
-        <span>人才招募市场 · 简历墙</span>
-        <span style="color:#fde047;">长按卡面查看词条</span>
+        <span>${getHeroById(state.heroId).shortName} · 简历墙</span>
+        <span style="color:#fde047;">仅刷新本事业群+通用卡</span>
       </div>
       ${
         state.pendingEvent
@@ -588,6 +594,11 @@ function renderPrep() {
           }
         </div>
       </div>
+      ${(() => {
+        const syns = computeActiveSynergies(state.placed);
+        if (!syns.length) return "";
+        return `<div class="synergy-bar">${syns.map((s) => `<span class="syn-pill" title="${s.desc}">★ ${s.label}</span>`).join("")}</div>`;
+      })()}
 
       <div class="cubicle-board" id="cubicle-grid">
         ${renderBoardCells(unlocked, starKeys, expandMode, GRID_ROWS)}
@@ -633,7 +644,7 @@ function renderHeroSelect() {
     </header>
     <main class="hero-stage">
       <div class="scene-banner">
-        <span>选择你的部门主管 · 开启 8 季晋升之路</span>
+        <span>集团继承人之战 · 选择你的事业群 (5选1)</span>
         <span style="color:#fde047;">${ico("trophy")} 通关 ${career.clears} · 总胜 ${career.totalWins}</span>
       </div>
       ${HEROES.map(
@@ -700,6 +711,9 @@ const KEYWORD_GLOSSARY = [
   { match: /PUA/, title: "PUA", desc: "降速状态，使对方部门全员技能冷却（CD）恢复速度降低 25%。" },
   { match: /摸鱼/, title: "摸鱼", desc: "闪避状态，消耗 1 层即可完全躲避下一次伤害或黑锅扣血。" },
   { match: /画饼/, title: "画饼", desc: "加速状态，每层提升全员 20% 攻速；存在 PPT 护盾时效果翻倍。" },
+  { match: /吸血/, title: "吸血", desc: "造成精神内耗伤害时，按比例回复我方部门心态值 (HP)。" },
+  { match: /再生/, title: "再生", desc: "持续回血状态，每层每秒自动回复 1 点心态值 (HP)，专门克制黑锅。" },
+  { match: /回复.*心态/, title: "直接回血", desc: "立即回复我方部门心态值 (HP)（不超过当前上限）。" },
   { match: /⭐/, title: "星标工位", desc: "代表人际/汇报辐射格，在工位上选中同事可高亮查看对应格子。" },
   { match: /镶嵌|外设/, title: "外设插槽", desc: "选中或拖放候补席外设到已上阵同事身上即可装配强化；注意：一旦镶嵌无法抠除或拆下！" },
 ];

@@ -6,7 +6,7 @@ import { ROUTE_NODES, rollRouteChoices } from "../data/nodes.js";
 import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
 import { refreshShopOffers, rollShopOffers } from "./shop.js";
 
-const SAVE_KEY = "cubicle_battles_save_v4";
+const SAVE_KEY = "cubicle_battles_save_v5";
 const CAREER_KEY = "cubicle_battles_career_v1";
 
 export function loadCareerStats() {
@@ -40,7 +40,7 @@ export function nextUid(prefix = "u") {
   return `${prefix}_${Date.now()}_${uidCounter++}`;
 }
 
-export function createNewRun(rng = Math.random, heroId = "tech_lead") {
+export function createNewRun(rng = Math.random, heroId = "teg") {
   const unlocked = createInitialUnlocked();
   const hero = getHeroById(heroId);
   const state = {
@@ -57,7 +57,7 @@ export function createNewRun(rng = Math.random, heroId = "tech_lead") {
       { uid: nextUid("init"), itemId: hero.startUnit, x: 1, y: 1, rot: 0, sockets: [] },
     ],
     bench: [], // { uid, itemId, sockets }
-    shop: rollShopOffers(1, 3, rng),
+    shop: rollShopOffers(1, 3, rng, hero.id),
     expandCost: 2,
     pendingEvent: null,
     routeChoices: rollRouteChoices(rng),
@@ -147,7 +147,7 @@ export function toggleLockOffer(state, offerId) {
 export function rerollShop(state, rng = Math.random) {
   if (state.budget < 1) return { ok: false, reason: "预算不足（刷新需要 1 预算）" };
   state.budget -= 1;
-  state.shop = refreshShopOffers(state.shop, state.round, rng);
+  state.shop = refreshShopOffers(state.shop, state.round, rng, state.heroId);
   return { ok: true };
 }
 
@@ -276,7 +276,7 @@ export function advanceAfterBattle(state, win, rng = Math.random) {
   state.hp = Math.min(140, state.hp + 10);
   state.budget += 6 + Math.min(4, state.round);
   const fused = resolveFusionsAfterRound(state);
-  state.shop = refreshShopOffers(state.shop, state.round, rng);
+  state.shop = refreshShopOffers(state.shop, state.round, rng, state.heroId);
   state.routeChoices = rollRouteChoices(rng);
 
   // Every 3rd round triggers a random workplace event

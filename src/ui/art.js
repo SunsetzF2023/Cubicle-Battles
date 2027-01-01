@@ -1,7 +1,28 @@
-// 100% unified bold-ink American humor comic card art (21 JPGs) + custom SVG battle projectiles
+// 100% unified bold-ink American humor comic card art + custom SVG battle projectiles
+
+const ART_ALIAS = {
+  summer_intern: "intern",
+  temp_zhao: "outsource_team",
+  front_desk: "hrbp",
+  grad_slacker: "slacker",
+  pantry_auntie: "coffee_machine",
+  lucky_tree: "ergonomic_chair",
+  credit_stealer: "overtime_coder",
+  angry_slicer: "overtime_coder",
+  sales_wang: "pie_director",
+  telesales_bro: "gossip",
+  cs_scapegoat: "old_fox",
+  blame_doc: "pressure_cooker",
+  at_all_assistant: "gossip",
+  nagging_qa: "taichi_master",
+  zen_wellness: "slacker",
+  security_uncle: "outsource_team",
+  pr_firefighter: "old_fox",
+};
 
 export function getItemArtHtml(itemId, cls = "card-art-img") {
-  return `<img src="./assets/cards/${itemId}.jpg" alt="${itemId}" class="${cls}" draggable="false" />`;
+  const file = ART_ALIAS[itemId] || itemId;
+  return `<img src="./assets/cards/${file}.jpg" alt="${itemId}" class="${cls}" draggable="false" />`;
 }
 
 const PROJ_SVGS = {
@@ -16,13 +37,30 @@ const PROJ_SVGS = {
 
 const PROJ_MAP = {
   intern: "folder",
+  summer_intern: "folder",
+  temp_zhao: "folder",
+  front_desk: "paper",
+  grad_slacker: "boba",
+  pantry_auntie: "boba",
+  lucky_tree: "boba",
   overtime_coder: "keyboard",
+  credit_stealer: "keyboard",
+  angry_slicer: "keyboard",
   pressure_cooker: "pan",
+  blame_doc: "pan",
+  nagging_qa: "pan",
   taichi_master: "pan",
   pie_director: "pie",
+  sales_wang: "pie",
+  telesales_bro: "paper",
+  cs_scapegoat: "folder",
   ppt_weaver: "chart",
   slacker: "boba",
+  zen_wellness: "boba",
+  security_uncle: "folder",
   gossip: "paper",
+  at_all_assistant: "paper",
+  pr_firefighter: "boba",
   fullstack_horse: "keyboard",
   parachute_exec: "pie",
   invisible_slacker: "pan",
