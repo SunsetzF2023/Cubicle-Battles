@@ -4,7 +4,9 @@ import { getEnemyForRound } from "./data/enemies.js";
 import {
   GRID_COLS,
   GRID_ROWS,
+  canPlace,
   findPendingFusions,
+  getOccupiedCells,
   getRotatedDims,
   getStarCells,
   isAdjacentToUnlocked,
@@ -686,8 +688,156 @@ function render() {
     });
   });
 
+  let suppressNextClick = false;
+  let activeDrag = null;
+
+  const clearDropPreview = () => {
+    document.querySelectorAll(".grid-cell.drop-ok, .grid-cell.drop-bad").forEach((c) => {
+      c.classList.remove("drop-ok", "drop-bad");
+    });
+    document.querySelectorAll(".unit-card.socket-target").forEach((c) => {
+      c.classList.remove("socket-target");
+    });
+  };
+
+  const getGridTargetAt = (clientX, clientY) => {
+    const board = document.getElementById("cubicle-grid");
+    if (!board) return null;
+    const rect = board.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    const cellW = rect.width / GRID_COLS;
+    const cellH = rect.height / GRID_ROWS;
+    const x = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((clientX - rect.left) / cellW)));
+    const y = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((clientY - rect.top) / cellH)));
+    return { x, y };
+  };
+
+  const getPlacedTargetAt = (clientX, clientY) => {
+    const els = document.elementsFromPoint(clientX, clientY);
+    for (const el of els) {
+      const pu = el.closest?.("[data-placed-uid]");
+      if (pu) return pu.dataset.placedUid;
+    }
+    return null;
+  };
+
+  const startDragListener = (el, payload) => {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let ghost = null;
+      let dragging = false;
+
+      const onMove = (ev) => {
+        const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (!dragging && dist > 8) {
+          dragging = true;
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+          ghost = document.createElement("div");
+          ghost.className = "drag-ghost";
+          ghost.innerHTML = `<div class="bench-chip selected" style="padding:6px 10px;">
+            <span style="width:28px;height:28px;display:inline-flex;">${getItemArtHtml(payload.itemId)}</span>
+            <span>${ITEMS[payload.itemId].name}</span>
+          </div>`;
+          document.body.appendChild(ghost);
+          activeDrag = payload;
+        }
+        if (!dragging || !ghost) return;
+
+        ghost.style.left = `${ev.clientX}px`;
+        ghost.style.top = `${ev.clientY}px`;
+        clearDropPreview();
+
+        const item = ITEMS[payload.itemId];
+        if (item.kind === "peripheral") {
+          const targetUid = getPlacedTargetAt(ev.clientX, ev.clientY);
+          if (targetUid) {
+            const targetEl = document.querySelector(`[data-placed-uid="${targetUid}"] .unit-card`);
+            targetEl?.classList.add("socket-target");
+          }
+        } else {
+          const cell = getGridTargetAt(ev.clientX, ev.clientY);
+          if (cell) {
+            const unlocked = getUnlockedSet(state);
+            const rot = payload.rot || 0;
+            const ok = canPlace(
+              state.placed,
+              unlocked,
+              payload.itemId,
+              cell.x,
+              cell.y,
+              rot,
+              payload.source === "placed" ? payload.uid : null
+            );
+            for (const c of getOccupiedCells(payload.itemId, cell.x, cell.y, rot)) {
+              const cellEl = document.querySelector(`.grid-cell[data-x="${c.x}"][data-y="${c.y}"]`);
+              cellEl?.classList.add(ok ? "drop-ok" : "drop-bad");
+            }
+          }
+        }
+      };
+
+      const onUp = (ev) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        if (ghost) ghost.remove();
+        clearDropPreview();
+
+        if (!dragging || !activeDrag) return;
+        suppressNextClick = true;
+        setTimeout(() => {
+          suppressNextClick = false;
+        }, 60);
+
+        const item = ITEMS[activeDrag.itemId];
+        if (item.kind === "peripheral") {
+          const targetUid = getPlacedTargetAt(ev.clientX, ev.clientY);
+          if (targetUid) {
+            const res = socketPeripheral(state, activeDrag.uid, targetUid);
+            if (!res.ok) showToast(res.reason);
+            else {
+              showToast(`已为同事装配【${item.name}】！`);
+              selected = null;
+              saveRun(state);
+            }
+            render();
+          }
+        } else {
+          const cell = getGridTargetAt(ev.clientX, ev.clientY);
+          if (cell) {
+            const res =
+              activeDrag.source === "bench"
+                ? placeFromBench(state, activeDrag.uid, cell.x, cell.y, activeDrag.rot || 0)
+                : movePlaced(state, activeDrag.uid, cell.x, cell.y, activeDrag.rot || 0);
+            if (!res.ok) showToast(res.reason);
+            else {
+              selected = null;
+              saveRun(state);
+            }
+            render();
+          }
+        }
+        activeDrag = null;
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  };
+
   document.querySelectorAll("[data-bench-uid]").forEach((el) => {
+    const b = state.bench.find((x) => x.uid === el.dataset.benchUid);
+    if (b) startDragListener(el, { source: "bench", uid: b.uid, itemId: b.itemId, rot: 0 });
     el.addEventListener("click", () => {
+      if (suppressNextClick) return;
       const uid = el.dataset.benchUid;
       if (selected?.source === "bench" && selected.uid === uid) {
         selected = null;
@@ -700,7 +850,10 @@ function render() {
   });
 
   document.querySelectorAll("[data-placed-uid]").forEach((el) => {
+    const pu = state.placed.find((p) => p.uid === el.dataset.placedUid);
+    if (pu) startDragListener(el, { source: "placed", uid: pu.uid, itemId: pu.itemId, rot: pu.rot || 0 });
     el.addEventListener("click", (e) => {
+      if (suppressNextClick) return;
       e.stopPropagation();
       const uid = el.dataset.placedUid;
       const selInfo = getSelectedItemInfo();
