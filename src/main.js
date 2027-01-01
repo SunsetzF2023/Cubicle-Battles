@@ -476,13 +476,7 @@ function renderBattleMarkup() {
           </div>
         </div>
         <div>
-          ${
-            !done
-              ? `<button class="btn" id="btn-skip">⏩ 跳过</button>`
-              : state.gameOver
-              ? `<button class="btn btn-gold" id="btn-restart-end">🔄 再开一局</button>`
-              : `<button class="btn btn-green" id="btn-next-round">➡️ 第 ${state.round} 季</button>`
-          }
+          ${!done ? `<button class="btn" id="btn-skip">⏩ 跳过</button>` : ""}
         </div>
       </div>
 
@@ -506,13 +500,14 @@ function renderBattleMarkup() {
         done
           ? `<div class="stamp-overlay">
               <div class="stamp ${result.win ? "win" : "lose"}">${result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"}</div>
-              ${fused.length ? `<div style="color:#4ade80;font-size:12px;font-weight:800;">🎉 晋升融合：${fused.join("、")}</div>` : ""}
+              ${fused.length ? `<div style="color:#4ade80;font-size:12px;font-weight:800;margin-bottom:6px;">🎉 晋升融合：${fused.join("、")}</div>` : ""}
               ${
                 state.gameOver
-                  ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-top:4px;">${
+                  ? `<div style="color:#fde047;font-size:13px;font-weight:900;margin-bottom:8px;">${
                       state.lives > 0 ? "🏆 熬过 8 季，成为职场传奇！" : "💼 部门全员离职，本局结束！"
-                    }</div>`
-                  : ""
+                    }</div>
+                    <button class="btn btn-gold" id="btn-restart-end" style="width:100%;padding:8px;font-size:14px;">🔄 再开一局</button>`
+                  : `<button class="btn btn-green" id="btn-next-round" style="width:100%;padding:8px;font-size:14px;margin-top:4px;">➡️ 进入第 ${state.round} 季（领预算招人）</button>`
               }
             </div>`
           : ""
