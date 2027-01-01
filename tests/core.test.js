@@ -27,10 +27,10 @@ describe("Grid & Star Adjacency", () => {
 
     // Fits inside 1..3
     expect(canPlace([], unlocked, "overtime_coder", 1, 1, 0)).toBe(true);
-    // Overflows bottom locked row y=4
-    expect(canPlace([], unlocked, "overtime_coder", 1, 3, 0)).toBe(false);
-    // Rotated 2x1 fits at (1,3)
-    expect(canPlace([], unlocked, "overtime_coder", 1, 3, 1)).toBe(true);
+    // Overflows bottom locked row y=3
+    expect(canPlace([], unlocked, "overtime_coder", 1, 2, 0)).toBe(false);
+    // Rotated 2x1 fits at (1,2)
+    expect(canPlace([], unlocked, "overtime_coder", 1, 2, 1)).toBe(true);
   });
 
   it("rotates star offsets properly and detects neighbors", () => {
@@ -72,7 +72,7 @@ describe("State, Expansion, Socketing & Battle", () => {
   it("expands adjacent cell, sockets peripheral, and fuses after battle", () => {
     const state = createNewRun(() => 0.1);
     expect(expandCell(state, 0, 1).ok).toBe(true);
-    expect(expandCell(state, 5, 5).ok).toBe(false);
+    expect(expandCell(state, 4, 3).ok).toBe(false);
 
     // Add pressure cooker & iced americano to bench
     state.bench.push({ uid: "cooker1", itemId: "pressure_cooker", sockets: [] });

@@ -1,7 +1,7 @@
 // Pure ES6 Shop generation & economic helpers
 import { SHOP_POOL } from "../data/items.js";
 
-export function rollShopOffers(round = 1, count = 4, rng = Math.random) {
+export function rollShopOffers(round = 1, count = 3, rng = Math.random) {
   const pool = SHOP_POOL.filter((item) => {
     if (round <= 1 && item.rarity === "legendary") return false;
     return true;

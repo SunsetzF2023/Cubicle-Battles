@@ -32,6 +32,8 @@ let state = loadRun() || createNewRun();
 let selected = null; // { source: 'bench' | 'placed', uid, rot }
 let expandMode = false;
 let showRecipes = false;
+let zoomItemId = null;
+let zoomSockets = [];
 let phase = "prep"; // 'prep' | 'battle'
 let battlePlayback = null;
 
@@ -286,6 +288,7 @@ function renderPrep() {
           <div class="rc-art-box">
             ${getItemArtHtml(item.id)}
             <div class="rc-cost-tag">💰${item.cost}</div>
+            <button class="rc-zoom-btn" data-zoom-id="${item.id}" title="放大查看">🔍</button>
           </div>
           <div class="rc-size-tag">${item.sizeLabel}${item.cd ? ` · ${item.cd}秒` : ""}</div>
           <div class="rc-desc">${item.desc}</div>
@@ -380,10 +383,39 @@ function renderPrep() {
         <div style="font-weight:900;font-size:13px;">我方部门主管</div>
         <div style="font-size:11px;color:#cbd5e1;">容错警告：${"❤️".repeat(Math.max(0, state.lives))}</div>
       </div>
-      <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
-        ${selInfo ? `选中：${selInfo.item.name}` : "点击卡面可查看⭐星标与旋转"}
+        <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
+        ${selInfo ? `选中：${selInfo.item.name}` : "长按卡面或点🔍可放大详情"}
       </div>
     </footer>
+    ${renderZoomModal()}
+  `;
+}
+
+function renderZoomModal() {
+  if (!zoomItemId) return "";
+  const item = ITEMS[zoomItemId];
+  if (!item) return "";
+  const meta = RARITY_META[item.rarity];
+  return `
+    <div class="zoom-backdrop" id="zoom-backdrop">
+      <div class="zoom-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:16px;">${item.name}</strong>
+          <span style="background:${meta.bg};color:${meta.color};border:1.5px solid #000;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:900;">${meta.label} · ${item.sizeLabel}</span>
+        </div>
+        <div class="zoom-art">${getItemArtHtml(item.id)}</div>
+        <div style="font-size:12px;font-weight:800;margin-bottom:4px;">
+          💰 预算 ${item.cost} ${item.cd ? `· ⏱️ CD ${item.cd}秒` : ""} ${item.energyCost ? `· ⚡ 耗精力 ${item.energyCost}` : ""}
+        </div>
+        <div style="font-size:12px;line-height:1.45;color:#1e293b;">${item.desc}</div>
+        ${
+          zoomSockets.length
+            ? `<div style="margin-top:6px;font-size:11px;font-weight:800;color:#1d4ed8;">已镶嵌外设：${zoomSockets.map((s) => ITEMS[s].name).join("、")}</div>`
+            : ""
+        }
+        <button class="btn btn-gold" id="btn-close-zoom" style="width:100%;margin-top:10px;">关闭</button>
+      </div>
+    </div>
   `;
 }
 
@@ -394,7 +426,7 @@ function renderBattleMarkup() {
   const lastLog = logs[logs.length - 1]?.text || "双方部门正在工位就位...";
 
   const enemyUnlocked = new Set();
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) enemyUnlocked.add(`${x},${y}`);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) enemyUnlocked.add(`${x},${y}`);
   const playerUnlocked = getUnlockedSet(state);
 
   const statusHtml = (side) => `
@@ -461,7 +493,7 @@ function renderBattleMarkup() {
           : ""
       }
 
-      <div class="battle-board" style="--cell-size:46px;grid-template-rows:repeat(6,var(--cell-size));width:fit-content;">
+      <div class="battle-board" style="width:fit-content;">
         ${renderBoardCells(playerUnlocked, new Set(), false, GRID_ROWS)}
         ${renderPlacedCards(playerUnitsSnapshot, { isBattle: true, actorProgress: frame.player.actors })}
       </div>
@@ -553,6 +585,61 @@ function render() {
     if (!res.ok) showToast(res.reason);
     else saveRun(state);
     render();
+  });
+
+  document.querySelectorAll("[data-zoom-id]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      zoomItemId = btn.dataset.zoomId;
+      zoomSockets = [];
+      render();
+    });
+  });
+
+  document.getElementById("btn-close-zoom")?.addEventListener("click", () => {
+    zoomItemId = null;
+    zoomSockets = [];
+    render();
+  });
+  document.getElementById("zoom-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "zoom-backdrop") {
+      zoomItemId = null;
+      zoomSockets = [];
+      render();
+    }
+  });
+
+  // 长按 320ms 放大查看（支持手机端和电脑端）
+  let pressTimer = null;
+  const attachLongPress = (el, getTarget) => {
+    el.addEventListener("pointerdown", () => {
+      pressTimer = setTimeout(() => {
+        const t = getTarget();
+        if (t) {
+          zoomItemId = t.itemId;
+          zoomSockets = t.sockets || [];
+          render();
+        }
+      }, 320);
+    });
+    const cancel = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    el.addEventListener("pointerup", cancel);
+    el.addEventListener("pointerleave", cancel);
+    el.addEventListener("pointercancel", cancel);
+  };
+
+  document.querySelectorAll(".recruit-card").forEach((card, idx) => {
+    const off = state.shop[idx];
+    if (off) attachLongPress(card, () => ({ itemId: off.itemId, sockets: [] }));
+  });
+  document.querySelectorAll("[data-placed-uid]").forEach((el) => {
+    const u = state.placed.find((p) => p.uid === el.dataset.placedUid);
+    if (u) attachLongPress(el, () => u);
   });
 
   document.querySelectorAll("[data-buy-id]").forEach((btn) => {

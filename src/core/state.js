@@ -4,7 +4,7 @@ import { EVENTS } from "../data/enemies.js";
 import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
 import { refreshShopOffers, rollShopOffers } from "./shop.js";
 
-const SAVE_KEY = "cubicle_battles_save_v1";
+const SAVE_KEY = "cubicle_battles_save_v2";
 
 let uidCounter = 1;
 export function nextUid(prefix = "u") {
@@ -25,7 +25,7 @@ export function createNewRun(rng = Math.random) {
       { uid: nextUid("init"), itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] },
     ],
     bench: [], // { uid, itemId, sockets }
-    shop: rollShopOffers(1, 4, rng),
+    shop: rollShopOffers(1, 3, rng),
     expandCost: 2,
     pendingEvent: null,
     lastResult: null,

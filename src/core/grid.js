@@ -1,12 +1,12 @@
 // Pure ES6 grid math: rotation, placement, star-adjacency, and fusion detection
 import { ITEMS, RECIPES } from "../data/items.js";
 
-export const GRID_COLS = 6;
-export const GRID_ROWS = 6;
+export const GRID_COLS = 5;
+export const GRID_ROWS = 4;
 
 export function createInitialUnlocked() {
   const unlocked = new Set();
-  for (let y = 1; y <= 3; y++) {
+  for (let y = 0; y <= 2; y++) {
     for (let x = 1; x <= 3; x++) {
       unlocked.add(`${x},${y}`);
     }
