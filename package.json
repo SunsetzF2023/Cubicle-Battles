@@ -1,0 +1,22 @@
+{
+  "name": "cubicle-battles",
+  "version": "0.1.0",
+  "description": "工位修罗场 Cubicle Battles - 职场风背包管理自走棋，原生 ES6 + Vite，纯前端可部署于 GitHub Pages。",
+  "main": "src/main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SunsetzF2023/Cubicle-Battles.git"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

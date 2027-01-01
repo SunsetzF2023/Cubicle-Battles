@@ -1,0 +1,602 @@
+/* 工位修罗场 Cubicle Battles — Excel 表格 UI + 粗线条美式幽默漫画风 */
+:root {
+  --bg: #e9edf2;
+  --sheet-bg: #ffffff;
+  --grid-line: #cbd5e1;
+  --ink: #1e293b;
+  --excel-green: #15803d;
+  --excel-blue: #1d4ed8;
+  --warn-red: #dc2626;
+  --pie-gold: #d97706;
+  --slack-teal: #0d9488;
+  --muted: #64748b;
+  --cell-size: 72px;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+/* 顶部 Excel 标题栏 & 状态栏 */
+.topbar {
+  background: #166534;
+  color: #fff;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 3px solid var(--ink);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 900;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+}
+
+.brand-tag {
+  background: #fde047;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.stats-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  background: rgba(255, 255, 255, 0.16);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stat-pill strong {
+  color: #fde047;
+}
+
+.btn {
+  border: 2.5px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  font-weight: 800;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+  font-size: 13px;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #fde047;
+}
+
+.btn-danger {
+  background: #fecaca;
+  color: #991b1b;
+}
+
+.btn-battle {
+  background: #ef4444;
+  color: #fff;
+  font-size: 15px;
+  padding: 8px 18px;
+}
+
+/* 主工作区 */
+.workspace {
+  max-width: 1220px;
+  margin: 16px auto;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: 1fr 410px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel {
+  background: var(--sheet-bg);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 4px 4px 0 var(--ink);
+  overflow: hidden;
+}
+
+.panel-head {
+  background: #f1f5f9;
+  border-bottom: 2.5px solid var(--ink);
+  padding: 8px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.panel-body {
+  padding: 12px;
+}
+
+/* Excel 工位网格 */
+.excel-wrap {
+  display: inline-block;
+  border: 2.5px solid var(--ink);
+  background: #f8fafc;
+  position: relative;
+}
+
+.excel-col-headers {
+  display: grid;
+  grid-template-columns: 26px repeat(6, var(--cell-size));
+  background: #e2e8f0;
+  border-bottom: 2px solid var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.excel-col-headers div {
+  padding: 4px 0;
+  border-right: 1px solid var(--grid-line);
+}
+
+.excel-body {
+  display: flex;
+}
+
+.excel-row-headers {
+  display: grid;
+  grid-template-rows: repeat(6, var(--cell-size));
+  width: 26px;
+  background: #e2e8f0;
+  border-right: 2px solid var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.excel-row-headers div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.cubicle-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, var(--cell-size));
+  grid-template-rows: repeat(6, var(--cell-size));
+  background: #cbd5e1;
+}
+
+.grid-cell {
+  border-right: 1px solid #94a3b8;
+  border-bottom: 1px solid #94a3b8;
+  position: relative;
+  transition: background 0.12s;
+}
+
+.grid-cell.unlocked {
+  background: #ffffff;
+  background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+.grid-cell.locked {
+  background: repeating-linear-gradient(
+    -45deg,
+    #cbd5e1,
+    #cbd5e1 6px,
+    #94a3b8 6px,
+    #94a3b8 12px
+  );
+  opacity: 0.7;
+}
+
+.grid-cell.expandable {
+  cursor: pointer;
+  background: #fef9c3;
+  outline: 2px dashed var(--pie-gold);
+  outline-offset: -3px;
+}
+
+.grid-cell.expandable::after {
+  content: "+扩建";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #b45309;
+}
+
+.grid-cell.star-hl {
+  background: #fef08a !important;
+  box-shadow: inset 0 0 0 2px #eab308;
+}
+
+.grid-cell.star-hl::before {
+  content: "⭐";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 12px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* 放置在工位上的同事卡片 */
+.placed-unit {
+  position: absolute;
+  z-index: 5;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.unit-card {
+  width: 100%;
+  height: 100%;
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 2px 2px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.1s;
+}
+
+.unit-card.selected {
+  outline: 3px solid var(--warn-red);
+  transform: scale(1.03);
+  z-index: 10;
+}
+
+.unit-card.socket-target {
+  outline: 3px dashed var(--excel-blue);
+  background: #eff6ff;
+}
+
+.unit-art {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.unit-art svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.unit-name {
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+.unit-sockets {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: flex;
+  gap: 2px;
+}
+
+.socket-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: #f8fafc;
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.socket-dot.filled {
+  background: #fde047;
+}
+
+/* 备选区 & 招聘市场 */
+.bench-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 76px;
+  padding: 8px;
+  background: #f8fafc;
+  border: 2px dashed #94a3b8;
+  border-radius: 6px;
+}
+
+.bench-chip {
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  box-shadow: 2px 2px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bench-chip.selected {
+  background: #fef08a;
+  outline: 2px solid var(--warn-red);
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.shop-card {
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  position: relative;
+}
+
+.shop-card.sold {
+  opacity: 0.45;
+  background: #e2e8f0;
+}
+
+.shop-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.shop-art {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shop-art svg {
+  width: 42px;
+  height: 42px;
+}
+
+.shop-desc {
+  font-size: 11px;
+  color: #334155;
+  line-height: 1.35;
+}
+
+.shop-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+}
+
+/* 提示与事件横幅 */
+.event-banner {
+  background: #fef3c7;
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 13px;
+  z-index: 999;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* 战斗舞台 */
+.battle-stage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 760px) {
+  .battle-stage {
+    grid-template-columns: 1fr;
+  }
+}
+
+.team-box {
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.bar-track {
+  height: 16px;
+  background: #e2e8f0;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  overflow: hidden;
+  margin: 4px 0 8px;
+  position: relative;
+}
+
+.bar-fill-hp {
+  height: 100%;
+  background: #ef4444;
+  transition: width 0.12s;
+}
+
+.bar-fill-energy {
+  height: 100%;
+  background: #3b82f6;
+  transition: width 0.12s;
+}
+
+.actor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.actor-pill {
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #f8fafc;
+  min-width: 96px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.cd-mini {
+  height: 6px;
+  background: #cbd5e1;
+  border-radius: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.cd-mini > div {
+  height: 100%;
+  background: #f59e0b;
+}
+
+.battle-log {
+  margin-top: 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  padding: 10px;
+  height: 170px;
+  overflow-y: auto;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 红章结算 */
+.stamp {
+  display: inline-block;
+  border: 4px solid currentColor;
+  padding: 6px 16px;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  transform: rotate(-6deg);
+  border-radius: 6px;
+  margin: 8px 0;
+}
+
+.stamp.win {
+  color: #dc2626;
+}
+
+.stamp.lose {
+  color: #475569;
+}
+
+.recipe-hint {
+  font-size: 11px;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-top: 8px;
+}

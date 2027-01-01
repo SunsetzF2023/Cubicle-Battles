@@ -1,0 +1,228 @@
+// Pure ES6 Run State & localStorage persistence
+import { ITEMS } from "../data/items.js";
+import { EVENTS } from "../data/enemies.js";
+import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
+import { refreshShopOffers, rollShopOffers } from "./shop.js";
+
+const SAVE_KEY = "cubicle_battles_save_v1";
+
+let uidCounter = 1;
+export function nextUid(prefix = "u") {
+  return `${prefix}_${Date.now()}_${uidCounter++}`;
+}
+
+export function createNewRun(rng = Math.random) {
+  const unlocked = createInitialUnlocked();
+  const state = {
+    round: 1,
+    maxRounds: 8,
+    budget: 10,
+    hp: 60,
+    lives: 3,
+    wins: 0,
+    unlockedCells: Array.from(unlocked),
+    placed: [
+      { uid: nextUid("init"), itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] },
+    ],
+    bench: [], // { uid, itemId, sockets }
+    shop: rollShopOffers(1, 4, rng),
+    expandCost: 2,
+    pendingEvent: null,
+    lastResult: null,
+    gameOver: false,
+  };
+  return state;
+}
+
+export function getUnlockedSet(state) {
+  return new Set(state.unlockedCells);
+}
+
+export function saveRun(state) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadRun() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function clearRun() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(SAVE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function buyOffer(state, offerId) {
+  const off = state.shop.find((o) => o.offerId === offerId);
+  if (!off || off.sold) return { ok: false, reason: "商品已售出" };
+  const item = ITEMS[off.itemId];
+  if (!item) return { ok: false, reason: "未知物品" };
+  if (state.budget < item.cost) return { ok: false, reason: "部门预算不足！" };
+
+  state.budget -= item.cost;
+  off.sold = true;
+  off.locked = false;
+
+  const newUnit = { uid: nextUid("item"), itemId: item.id, sockets: [] };
+  state.bench.push(newUnit);
+  return { ok: true, unit: newUnit };
+}
+
+export function toggleLockOffer(state, offerId) {
+  const off = state.shop.find((o) => o.offerId === offerId);
+  if (!off || off.sold) return false;
+  off.locked = !off.locked;
+  return true;
+}
+
+export function rerollShop(state, rng = Math.random) {
+  if (state.budget < 1) return { ok: false, reason: "预算不足（刷新需要 1 预算）" };
+  state.budget -= 1;
+  state.shop = refreshShopOffers(state.shop, state.round, rng);
+  return { ok: true };
+}
+
+export function expandCell(state, x, y) {
+  const unlocked = getUnlockedSet(state);
+  if (!isAdjacentToUnlocked(unlocked, x, y)) {
+    return { ok: false, reason: "只能扩建与已解锁工位相邻的格子！" };
+  }
+  if (state.budget < state.expandCost) {
+    return { ok: false, reason: `扩建需要 ${state.expandCost} 预算！` };
+  }
+  state.budget -= state.expandCost;
+  state.unlockedCells.push(`${x},${y}`);
+  return { ok: true };
+}
+
+export function placeFromBench(state, uid, x, y, rot = 0) {
+  const idx = state.bench.findIndex((b) => b.uid === uid);
+  if (idx === -1) return { ok: false, reason: "未在备选区找到" };
+  const b = state.bench[idx];
+  const item = ITEMS[b.itemId];
+  if (item.kind !== "colleague") {
+    return { ok: false, reason: "外设需要直接拖放到已上阵的同事身上镶嵌！" };
+  }
+  const unlocked = getUnlockedSet(state);
+  if (!canPlace(state.placed, unlocked, b.itemId, x, y, rot)) {
+    return { ok: false, reason: "工位空间不足或未解锁！" };
+  }
+  state.bench.splice(idx, 1);
+  state.placed.push({ uid: b.uid, itemId: b.itemId, x, y, rot, sockets: b.sockets || [] });
+  return { ok: true };
+}
+
+export function movePlaced(state, uid, x, y, rot = 0) {
+  const u = state.placed.find((p) => p.uid === uid);
+  if (!u) return { ok: false, reason: "未找到同事" };
+  const unlocked = getUnlockedSet(state);
+  if (!canPlace(state.placed, unlocked, u.itemId, x, y, rot, uid)) {
+    return { ok: false, reason: "目标工位不可放置！" };
+  }
+  u.x = x;
+  u.y = y;
+  u.rot = rot;
+  return { ok: true };
+}
+
+export function socketPeripheral(state, benchUid, targetUid) {
+  const idx = state.bench.findIndex((b) => b.uid === benchUid);
+  if (idx === -1) return { ok: false, reason: "外设不在备选区" };
+  const periph = state.bench[idx];
+  if (ITEMS[periph.itemId]?.kind !== "peripheral") return { ok: false, reason: "不是工位外设" };
+
+  const target = state.placed.find((p) => p.uid === targetUid);
+  if (!target) return { ok: false, reason: "未找到目标同事" };
+  const maxSlots = ITEMS[target.itemId]?.slots || 0;
+  if ((target.sockets?.length || 0) >= maxSlots) {
+    return { ok: false, reason: `${ITEMS[target.itemId].name} 的外设插槽已满！` };
+  }
+  target.sockets = [...(target.sockets || []), periph.itemId];
+  state.bench.splice(idx, 1);
+  return { ok: true };
+}
+
+export function sellUnit(state, uid) {
+  const pIdx = state.placed.findIndex((p) => p.uid === uid);
+  if (pIdx !== -1) {
+    const u = state.placed[pIdx];
+    const refund = Math.max(1, Math.floor((ITEMS[u.itemId]?.cost || 2) * 0.7));
+    state.placed.splice(pIdx, 1);
+    state.budget += refund;
+    return { ok: true, refund };
+  }
+  const bIdx = state.bench.findIndex((b) => b.uid === uid);
+  if (bIdx !== -1) {
+    const u = state.bench[bIdx];
+    const refund = Math.max(1, Math.floor((ITEMS[u.itemId]?.cost || 2) * 0.7));
+    state.bench.splice(bIdx, 1);
+    state.budget += refund;
+    return { ok: true, refund };
+  }
+  return { ok: false };
+}
+
+export function resolveFusionsAfterRound(state) {
+  const fusions = findPendingFusions(state.placed);
+  const fusedNames = [];
+  for (const { a, b, recipe } of fusions) {
+    const outItem = ITEMS[recipe.output];
+    const sockets = [...(a.sockets || []), ...(b.sockets || [])].slice(0, outItem.slots || 2);
+    state.placed = state.placed.filter((u) => u.uid !== a.uid && u.uid !== b.uid);
+    const unlocked = getUnlockedSet(state);
+    if (canPlace(state.placed, unlocked, outItem.id, a.x, a.y, 0)) {
+      state.placed.push({ uid: nextUid("fuse"), itemId: outItem.id, x: a.x, y: a.y, rot: 0, sockets });
+    } else if (canPlace(state.placed, unlocked, outItem.id, b.x, b.y, 0)) {
+      state.placed.push({ uid: nextUid("fuse"), itemId: outItem.id, x: b.x, y: b.y, rot: 0, sockets });
+    } else {
+      state.bench.push({ uid: nextUid("fuse"), itemId: outItem.id, sockets });
+    }
+    fusedNames.push(recipe.label);
+  }
+  return fusedNames;
+}
+
+export function advanceAfterBattle(state, win, rng = Math.random) {
+  if (win) {
+    state.wins += 1;
+  } else {
+    state.lives -= 1;
+  }
+
+  if (state.lives <= 0 || state.round >= state.maxRounds) {
+    state.gameOver = true;
+    return { fused: [] };
+  }
+
+  state.round += 1;
+  state.hp = Math.min(120, state.hp + 10);
+  state.budget += 6 + Math.min(4, state.round);
+  const fused = resolveFusionsAfterRound(state);
+  state.shop = refreshShopOffers(state.shop, state.round, rng);
+
+  // Every 3rd round triggers a random workplace event
+  if (state.round % 3 === 0) {
+    state.pendingEvent = EVENTS[Math.floor(rng() * EVENTS.length)];
+  } else {
+    state.pendingEvent = null;
+  }
+
+  return { fused };
+}
