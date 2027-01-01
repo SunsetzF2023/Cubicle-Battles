@@ -158,12 +158,12 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(res.win).toBe(true);
   });
 
-  it("triggers neighbor reaction shields & star damage bonuses in battle", () => {
+  it("triggers star speed bonuses for star-enabled colleagues in battle", () => {
     const solo = simulateBattle(
       {
         name: "单打独斗",
         hp: 60,
-        units: [{ uid: "s1", itemId: "summer_intern", x: 1, y: 1, rot: 0, sockets: [] }],
+        units: [{ uid: "s1", itemId: "overtime_coder", x: 1, y: 1, rot: 0, sockets: [] }],
       },
       { name: "沙包", hp: 100, units: [] },
       null,
@@ -174,16 +174,14 @@ describe("State, Expansion, Socketing & Battle", () => {
         name: "相邻联动",
         hp: 60,
         units: [
-          { uid: "s1", itemId: "summer_intern", x: 1, y: 1, rot: 0, sockets: [] },
-          { uid: "s2", itemId: "temp_zhao", x: 2, y: 1, rot: 0, sockets: [] },
+          { uid: "s1", itemId: "overtime_coder", x: 1, y: 1, rot: 0, sockets: [] },
+          { uid: "s2", itemId: "coffee_machine", x: 2, y: 1, rot: 0, sockets: [] },
         ],
       },
       { name: "沙包", hp: 100, units: [] },
       null,
       () => 0.5
     );
-    const soloDmg = solo.mvpStats.find((m) => m.uid === "s1").dmgDealt;
-    const linkedDmg = linked.mvpStats.find((m) => m.uid === "s1").dmgDealt;
-    expect(linkedDmg).toBeGreaterThan(soloDmg);
+    expect(linked.duration).toBeLessThan(solo.duration);
   });
 });
