@@ -3,7 +3,6 @@
 const ART_ALIAS = {
   summer_intern: "intern",
   temp_zhao: "outsource_team",
-  front_desk: "hrbp",
   grad_slacker: "slacker",
   pantry_auntie: "coffee_machine",
   lucky_tree: "ergonomic_chair",
