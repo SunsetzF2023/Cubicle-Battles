@@ -9,6 +9,7 @@ const IMAGE_CARDS = new Set([
   "gossip",
   "slacker",
   "pressure_cooker",
+  "mech_keyboard",
 ]);
 
 const SVGS = {
