@@ -1,10 +1,11 @@
 // Pure ES6 Run State & localStorage persistence
 import { ITEMS } from "../data/items.js";
 import { EVENTS } from "../data/enemies.js";
+import { ROUTE_NODES, rollRouteChoices } from "../data/nodes.js";
 import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
 import { refreshShopOffers, rollShopOffers } from "./shop.js";
 
-const SAVE_KEY = "cubicle_battles_save_v2";
+const SAVE_KEY = "cubicle_battles_save_v3";
 
 let uidCounter = 1;
 export function nextUid(prefix = "u") {
@@ -28,10 +29,23 @@ export function createNewRun(rng = Math.random) {
     shop: rollShopOffers(1, 3, rng),
     expandCost: 2,
     pendingEvent: null,
+    routeChoices: rollRouteChoices(rng),
     lastResult: null,
     gameOver: false,
   };
   return state;
+}
+
+export function chooseRouteNode(state, nodeId, rng = Math.random) {
+  if (!state.routeChoices || !state.routeChoices.includes(nodeId)) {
+    return { ok: false, reason: "无效的路线节点" };
+  }
+  const node = ROUTE_NODES.find((n) => n.id === nodeId);
+  if (!node) return { ok: false, reason: "未找到节点" };
+  const unlocked = getUnlockedSet(state);
+  const msg = node.apply(state, rng, nextUid, unlocked);
+  state.routeChoices = null;
+  return { ok: true, msg };
 }
 
 export function getUnlockedSet(state) {
@@ -220,10 +234,11 @@ export function advanceAfterBattle(state, win, rng = Math.random) {
   }
 
   state.round += 1;
-  state.hp = Math.min(120, state.hp + 10);
+  state.hp = Math.min(140, state.hp + 10);
   state.budget += 6 + Math.min(4, state.round);
   const fused = resolveFusionsAfterRound(state);
   state.shop = refreshShopOffers(state.shop, state.round, rng);
+  state.routeChoices = rollRouteChoices(rng);
 
   // Every 3rd round triggers a random workplace event
   if (state.round % 3 === 0) {

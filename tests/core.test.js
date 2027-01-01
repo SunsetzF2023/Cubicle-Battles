@@ -11,6 +11,7 @@ import { ITEMS } from "../src/data/items.js";
 import { simulateBattle } from "../src/core/battle.js";
 import {
   advanceAfterBattle,
+  chooseRouteNode,
   createNewRun,
   expandCell,
   movePlaced,
@@ -90,10 +91,16 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(returned.sockets).toEqual(["iced_americano"]);
     expect(placeFromBench(state, returned.uid, 1, 1, 0).ok).toBe(true);
 
+    // Route choice works on new run
+    expect(state.routeChoices.length).toBe(2);
+    expect(chooseRouteNode(state, state.routeChoices[0], () => 0.1).ok).toBe(true);
+    expect(state.routeChoices).toBeNull();
+
     // Advance after battle triggers fusion intern + pressure_cooker -> fullstack_horse
     const { fused } = advanceAfterBattle(state, true, () => 0.2);
     expect(fused.length).toBe(1);
     expect(state.placed.some((u) => u.itemId === "fullstack_horse")).toBe(true);
+    expect(state.routeChoices.length).toBe(2);
   });
 
   it("simulates a complete deterministic battle", () => {

@@ -1,6 +1,7 @@
 import "../assets/css/main.css";
 import { ITEMS, RARITY_META, RECIPES } from "./data/items.js";
 import { getEnemyForRound } from "./data/enemies.js";
+import { ROUTE_NODES } from "./data/nodes.js";
 import {
   GRID_COLS,
   GRID_ROWS,
@@ -15,6 +16,7 @@ import { simulateBattle } from "./core/battle.js";
 import {
   advanceAfterBattle,
   buyOffer,
+  chooseRouteNode,
   clearRun,
   createNewRun,
   expandCell,
@@ -485,9 +487,42 @@ function renderPrep() {
           })
           .join("");
 
+  const routeChoicesHtml =
+    state.routeChoices && state.routeChoices.length > 0
+      ? `
+        <div class="scene-banner">
+          <span>第 ${state.round} 季 · 职场奇遇二选一</span>
+          <span style="color:#fde047;">选择后进入人才市场</span>
+        </div>
+        <div class="route-row">
+          ${state.routeChoices
+            .map((nid) => {
+              const node = ROUTE_NODES.find((n) => n.id === nid);
+              if (!node) return "";
+              return `
+                <div class="route-card" data-route-id="${node.id}">
+                  <div class="route-title">${node.title}</div>
+                  <div class="route-art">
+                    ${getItemArtHtml(node.art)}
+                    <div class="route-badge">${node.badge}</div>
+                  </div>
+                  <div class="route-desc">${node.desc}</div>
+                  <button class="btn btn-gold" style="width:100%;margin-top:auto;">选择此路线</button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+      : null;
+
   return `
     ${renderHudTop()}
     <section class="upper-stage">
+      ${
+        routeChoicesHtml
+          ? routeChoicesHtml
+          : `
       <div class="scene-banner">
         <span>人才招募市场 · 简历墙</span>
         <span style="color:#fde047;">长按卡面查看词条</span>
@@ -515,6 +550,8 @@ function renderPrep() {
         <button class="btn" id="btn-reroll">${ico("refresh")} 刷新 (${ico("coin")}1)</button>
         <button class="btn btn-red" id="btn-fight" style="font-size:13.5px;padding:6px 16px;">${ico("sword")} 开始部门交锋</button>
       </div>
+      `
+      }
     </section>
 
     <section class="lower-stage">
@@ -729,6 +766,18 @@ function render() {
 
   app.innerHTML = renderPrep();
   bindHudButtons();
+
+  document.querySelectorAll("[data-route-id]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const res = chooseRouteNode(state, card.dataset.routeId);
+      if (res.ok) {
+        SFX.coin();
+        showToast(res.msg);
+        saveRun(state);
+        render();
+      }
+    });
+  });
 
   document.getElementById("btn-fight")?.addEventListener("click", startBattle);
   document.getElementById("btn-expand")?.addEventListener("click", () => {

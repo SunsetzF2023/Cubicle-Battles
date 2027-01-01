@@ -8,6 +8,7 @@ const IMAGE_CARDS = new Set([
   "taichi_master",
   "gossip",
   "slacker",
+  "pressure_cooker",
 ]);
 
 const SVGS = {
