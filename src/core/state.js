@@ -1,29 +1,60 @@
 // Pure ES6 Run State & localStorage persistence
 import { ITEMS } from "../data/items.js";
 import { EVENTS } from "../data/enemies.js";
+import { getHeroById } from "../data/heroes.js";
 import { ROUTE_NODES, rollRouteChoices } from "../data/nodes.js";
 import { canPlace, createInitialUnlocked, findPendingFusions, isAdjacentToUnlocked } from "./grid.js";
 import { refreshShopOffers, rollShopOffers } from "./shop.js";
 
-const SAVE_KEY = "cubicle_battles_save_v3";
+const SAVE_KEY = "cubicle_battles_save_v4";
+const CAREER_KEY = "cubicle_battles_career_v1";
+
+export function loadCareerStats() {
+  try {
+    if (typeof localStorage === "undefined") return { totalWins: 0, clears: 0, bestWins: 0 };
+    const raw = localStorage.getItem(CAREER_KEY);
+    if (!raw) return { totalWins: 0, clears: 0, bestWins: 0 };
+    return JSON.parse(raw);
+  } catch {
+    return { totalWins: 0, clears: 0, bestWins: 0 };
+  }
+}
+
+export function recordCareerResult(wins, cleared) {
+  const cur = loadCareerStats();
+  cur.totalWins += wins;
+  if (cleared) cur.clears += 1;
+  if (wins > cur.bestWins) cur.bestWins = wins;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(CAREER_KEY, JSON.stringify(cur));
+    }
+  } catch {
+    // ignore
+  }
+  return cur;
+}
 
 let uidCounter = 1;
 export function nextUid(prefix = "u") {
   return `${prefix}_${Date.now()}_${uidCounter++}`;
 }
 
-export function createNewRun(rng = Math.random) {
+export function createNewRun(rng = Math.random, heroId = "tech_lead") {
   const unlocked = createInitialUnlocked();
+  const hero = getHeroById(heroId);
   const state = {
+    heroId: hero.id,
+    needsHeroPick: heroId === null,
     round: 1,
     maxRounds: 8,
-    budget: 10,
-    hp: 60,
-    lives: 3,
+    budget: hero.budget,
+    hp: hero.hp,
+    lives: hero.lives,
     wins: 0,
     unlockedCells: Array.from(unlocked),
     placed: [
-      { uid: nextUid("init"), itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] },
+      { uid: nextUid("init"), itemId: hero.startUnit, x: 1, y: 1, rot: 0, sockets: [] },
     ],
     bench: [], // { uid, itemId, sockets }
     shop: rollShopOffers(1, 3, rng),
@@ -33,6 +64,13 @@ export function createNewRun(rng = Math.random) {
     lastResult: null,
     gameOver: false,
   };
+  return state;
+}
+
+export function selectHero(state, heroId, rng = Math.random) {
+  const fresh = createNewRun(rng, heroId);
+  fresh.needsHeroPick = false;
+  Object.assign(state, fresh);
   return state;
 }
 
@@ -230,6 +268,7 @@ export function advanceAfterBattle(state, win, rng = Math.random) {
 
   if (state.lives <= 0 || state.round >= state.maxRounds) {
     state.gameOver = true;
+    recordCareerResult(state.wins, state.lives > 0);
     return { fused: [] };
   }
 

@@ -28,12 +28,13 @@ function computeSocketBonuses(unit) {
   return bonuses;
 }
 
-function createTeamState(name, maxHp, placedUnits, event = null) {
+function createTeamState(name, maxHp, placedUnits, event = null, passive = null) {
   const hpMult = event?.hpMult || 1;
   const finalHp = Math.round(maxHp * hpMult);
-  const startEnergy = Math.max(4, 10 + (event?.energyDelta || 0));
+  const maxEnergy = BASE_MAX_ENERGY + (passive?.maxEnergyBonus || 0);
+  const startEnergy = Math.min(maxEnergy, Math.max(4, 10 + (event?.energyDelta || 0)));
 
-  let extraRegen = 0;
+  let extraRegen = passive?.energyRegenBonus || 0;
   const actors = placedUnits.map((u) => {
     const def = ITEMS[u.itemId];
     const sock = computeSocketBonuses(u);
@@ -63,6 +64,8 @@ function createTeamState(name, maxHp, placedUnits, event = null) {
       baseCd,
       timer: 0,
       triggers: 0,
+      dmgDealt: 0,
+      shieldGiven: 0,
     };
   });
 
@@ -71,12 +74,13 @@ function createTeamState(name, maxHp, placedUnits, event = null) {
     hp: finalHp,
     maxHp: finalHp,
     shield: 0,
+    shieldMult: passive?.shieldMult || 1,
     energy: startEnergy,
-    maxEnergy: BASE_MAX_ENERGY,
+    maxEnergy,
     energyRegen: BASE_ENERGY_REGEN + extraRegen,
     poison: 0,
     pua: 0,
-    slack: 0,
+    slack: passive?.startSlack || 0,
     pie: 0,
     pieTimer: 0,
     poisonTick: 0,
@@ -107,8 +111,20 @@ function applyDamage(target, amount, logs, time, sourceName, rng) {
  * Run a full deterministic auto-battle simulation and return timeline snapshots + result.
  */
 export function simulateBattle(playerSide, enemySide, event = null, rng = Math.random) {
-  const player = createTeamState(playerSide.name || "我方部门", playerSide.hp || 60, playerSide.units, event);
-  const enemy = createTeamState(enemySide.name || "敌方部门", enemySide.hp || 60, enemySide.units, event);
+  const player = createTeamState(
+    playerSide.name || "我方部门",
+    playerSide.hp || 60,
+    playerSide.units,
+    event,
+    playerSide.passive || null
+  );
+  const enemy = createTeamState(
+    enemySide.name || "敌方部门",
+    enemySide.hp || 60,
+    enemySide.units,
+    event,
+    enemySide.passive || null
+  );
 
   const logs = [];
   const frames = [];
@@ -211,13 +227,16 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
 
           const eff = actor.def.effect || {};
           const dmg = (eff.dmg || 0) + actor.sock.flatDmg;
-          const shield = (eff.shield || 0) + actor.sock.flatShield;
+          const rawShield = (eff.shield || 0) + actor.sock.flatShield;
+          const shield = rawShield > 0 ? Math.round(rawShield * self.shieldMult) : 0;
 
           if (shield > 0) {
             self.shield += shield;
+            actor.shieldGiven += shield;
           }
           if (dmg > 0) {
-            applyDamage(foe, dmg, logs, t, actor.name, rng);
+            const dealt = applyDamage(foe, dmg, logs, t, actor.name, rng);
+            actor.dmgDealt += dealt;
           }
           if (eff.poison) {
             foe.poison += eff.poison;
@@ -285,11 +304,24 @@ export function simulateBattle(playerSide, enemySide, event = null, rng = Math.r
   }
 
   const win = player.hp > 0 && (enemy.hp <= 0 || player.hp >= enemy.hp);
+  const mvpStats = player.actors
+    .map((a) => ({
+      uid: a.uid,
+      itemId: a.itemId,
+      name: a.name,
+      dmgDealt: a.dmgDealt,
+      shieldGiven: a.shieldGiven,
+      triggers: a.triggers,
+      score: a.dmgDealt + a.shieldGiven,
+    }))
+    .sort((a, b) => b.score - a.score);
+
   return {
     win,
     duration: t,
     playerHpLeft: Math.ceil(player.hp),
     enemyHpLeft: Math.ceil(enemy.hp),
+    mvpStats,
     frames,
     logs: logs.slice(0, 60),
   };

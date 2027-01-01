@@ -1,6 +1,7 @@
 import "../assets/css/main.css";
 import { ITEMS, RARITY_META, RECIPES } from "./data/items.js";
 import { getEnemyForRound } from "./data/enemies.js";
+import { HEROES, getHeroById } from "./data/heroes.js";
 import { ROUTE_NODES } from "./data/nodes.js";
 import {
   GRID_COLS,
@@ -21,12 +22,14 @@ import {
   createNewRun,
   expandCell,
   getUnlockedSet,
+  loadCareerStats,
   loadRun,
   movePlaced,
   placeFromBench,
   rerollShop,
   returnToBench,
   saveRun,
+  selectHero,
   sellUnit,
   socketPeripheral,
   toggleLockOffer,
@@ -35,12 +38,13 @@ import { SFX } from "./core/audio.js";
 import { getItemArtHtml, getProjectileSvg } from "./ui/art.js";
 import { ico } from "./ui/icons.js";
 
-let state = loadRun() || createNewRun();
+let state = loadRun() || createNewRun(Math.random, null);
 let selected = null; // { source: 'bench' | 'placed', uid, rot }
 let expandMode = false;
-let showRecipes = false;
+let showCodex = false;
 let zoomItemId = null;
 let zoomSockets = [];
+let battleSpeed = 1.6;
 let phase = "prep"; // 'prep' | 'battle'
 let battlePlayback = null;
 
@@ -208,9 +212,10 @@ function startBattle() {
     return;
   }
   SFX.tap();
+  const hero = getHeroById(state.heroId);
   const enemy = getEnemyForRound(state.round);
   const result = simulateBattle(
-    { name: "我方部门", hp: state.hp, units: state.placed },
+    { name: "我方部门", hp: state.hp, units: state.placed, passive: hero.passive },
     { name: enemy.name, hp: enemy.hp, units: enemy.units },
     state.pendingEvent
   );
@@ -222,8 +227,8 @@ function startBattle() {
     result,
     enemy,
     playerUnitsSnapshot: state.placed.map((u) => ({ ...u })),
-    startTime: performance.now(),
-    speed: 1.6, // 1.6x smooth real-time playback
+    simElapsed: 0,
+    lastTickNow: performance.now(),
     lastLogIdx: 0,
     done: false,
     fused: [],
@@ -274,7 +279,10 @@ function applyBattleFrameToDom(frame, simTime) {
 
 function stepBattle60fps(now) {
   if (!battlePlayback || battlePlayback.done) return;
-  const elapsedSec = ((now - battlePlayback.startTime) / 1000) * battlePlayback.speed;
+  const dtReal = Math.min(0.1, (now - battlePlayback.lastTickNow) / 1000);
+  battlePlayback.lastTickNow = now;
+  battlePlayback.simElapsed += dtReal * battleSpeed;
+  const elapsedSec = battlePlayback.simElapsed;
   const frames = battlePlayback.result.frames;
   const rawIdx = elapsedSec * 10; // simulation dt = 0.1s
   const idx0 = Math.min(Math.floor(rawIdx), frames.length - 1);
@@ -336,6 +344,23 @@ function finishBattlePlayback() {
 
   const skipBtn = document.getElementById("btn-skip");
   if (skipBtn) skipBtn.remove();
+  const spdBtn = document.getElementById("btn-speed");
+  if (spdBtn) spdBtn.remove();
+
+  const mvpTop = (battlePlayback.result.mvpStats || []).slice(0, 3);
+  const mvpHtml = mvpTop.length
+    ? `<div class="mvp-box">
+        <div style="font-weight:900;color:#fde047;margin-bottom:3px;">${ico("trophy")} 本场部门绩效 MVP：</div>
+        ${mvpTop
+          .map(
+            (m, i) => `<div class="mvp-row">
+              <span>${i === 0 ? "★ " : ""}${m.name}</span>
+              <span>内耗 <strong style="color:#f87171">${m.dmgDealt}</strong> · 护盾 <strong style="color:#38bdf8">${m.shieldGiven}</strong></span>
+            </div>`
+          )
+          .join("")}
+      </div>`
+    : "";
 
   const slot = document.getElementById("stamp-slot");
   if (slot) {
@@ -344,6 +369,7 @@ function finishBattlePlayback() {
         <div class="stamp ${battlePlayback.result.win ? "win" : "lose"}">${
           battlePlayback.result.win ? "KPI 达标 · 晋升！" : "心态崩溃 · 优化！"
         }</div>
+        ${mvpHtml}
         ${
           fused.length
             ? `<div style="color:#4ade80;font-size:12px;font-weight:800;margin-bottom:6px;">职场晋升融合：${fused.join("、")}</div>`
@@ -372,7 +398,7 @@ function renderHudTop() {
       </div>
       <div class="hud-group">
         <button class="btn" id="btn-mute" title="开关音效">${SFX.muted ? ico("soundOff") : ico("soundOn")}</button>
-        <button class="btn" id="btn-recipes">${ico("book")} 晋升</button>
+        <button class="btn" id="btn-codex">${ico("book")} 图鉴</button>
         <button class="btn" id="btn-reset">${ico("refresh")} 重开</button>
       </div>
     </header>
@@ -537,14 +563,6 @@ function renderPrep() {
           ? `<div class="event-strip" style="background:#dcfce7;color:#14532d;">晋升就绪：${pendingFusions.map((f) => f.recipe.label).join("、")}（战后融合）</div>`
           : ""
       }
-      ${
-        showRecipes
-          ? `<div class="event-strip" style="background:#ede9fe;color:#3b0764;">
-              职场晋升融合公式（相邻 1 轮自动进化）：<br/>
-              ${RECIPES.map((r) => `• ${r.label}`).join("<br/>")}
-            </div>`
-          : ""
-      }
       <div class="shop-cards-row">${shopHtml}</div>
       <div class="shop-controls">
         <button class="btn" id="btn-reroll">${ico("refresh")} 刷新 (${ico("coin")}1)</button>
@@ -587,16 +605,90 @@ function renderPrep() {
     </section>
 
     <footer class="boss-dock">
-      <div class="boss-portrait">${getItemArtHtml("intern")}</div>
+      <div class="boss-portrait">${getItemArtHtml(getHeroById(state.heroId).art)}</div>
       <div style="flex:1;">
-        <div style="font-weight:900;font-size:13px;color:#f8f0dc;">我方部门主管</div>
+        <div style="font-weight:900;font-size:13px;color:#f8f0dc;">${getHeroById(state.heroId).name}</div>
         <div style="font-size:11px;color:#cbd5e1;display:flex;align-items:center;gap:2px;">容错：${Array.from({ length: Math.max(0, state.lives) }, () => ico("heart")).join("")}</div>
       </div>
       <div style="font-size:11px;color:#fde047;text-align:right;max-width:170px;">
         ${selInfo ? `已选：${selInfo.item.name}` : `点击卡面查看★星标 / 长按放大`}
       </div>
     </footer>
+    ${renderCodexModal()}
     ${renderZoomModal()}
+  `;
+}
+
+function renderHeroSelect() {
+  const career = loadCareerStats();
+  return `
+    <header class="hud-top">
+      <div class="hud-group">
+        <div class="round-badge" style="color:#fde047;">工位修罗场 Cubicle Battles</div>
+      </div>
+      <div class="hud-group">
+        <button class="btn" id="btn-mute" title="开关音效">${SFX.muted ? ico("soundOff") : ico("soundOn")}</button>
+        <button class="btn" id="btn-codex">${ico("book")} 图鉴</button>
+      </div>
+    </header>
+    <main class="hero-stage">
+      <div class="scene-banner">
+        <span>选择你的部门主管 · 开启 8 季晋升之路</span>
+        <span style="color:#fde047;">${ico("trophy")} 通关 ${career.clears} · 总胜 ${career.totalWins}</span>
+      </div>
+      ${HEROES.map(
+        (h) => `
+        <div class="hero-card" data-hero-id="${h.id}">
+          <div class="hero-ava">${getItemArtHtml(h.art)}</div>
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+              <strong style="font-size:14px;">${h.name}</strong>
+              <span style="background:#3b2e26;color:#fde047;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:900;">${h.tag}</span>
+            </div>
+            <div style="font-size:11px;line-height:1.35;color:#291f17;margin-bottom:4px;">${h.desc}</div>
+            <div style="font-size:10.5px;font-weight:800;color:#6b4423;display:flex;gap:8px;">
+              <span>${ico("heart")} ${h.hp}</span>
+              <span>${ico("coin")} ${h.budget}</span>
+              <span>容错 ${h.lives}</span>
+            </div>
+          </div>
+        </div>
+      `
+      ).join("")}
+    </main>
+    ${renderCodexModal()}
+    ${renderZoomModal()}
+  `;
+}
+
+function renderCodexModal() {
+  if (!showCodex) return "";
+  const allItems = Object.values(ITEMS);
+  return `
+    <div class="zoom-backdrop" id="codex-backdrop">
+      <div class="zoom-card" style="max-width:360px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:15px;">${ico("book")} 职场图鉴 & 晋升公式</strong>
+          <button class="btn" id="btn-close-codex">关闭</button>
+        </div>
+        <div class="zoom-glossary" style="margin-top:0;max-height:90px;">
+          <strong>晋升融合公式（相邻 1 轮自动进化）：</strong>
+          ${RECIPES.map((r) => `<div>• ${r.label}</div>`).join("")}
+        </div>
+        <div class="codex-grid">
+          ${allItems
+            .map(
+              (it) => `
+            <div class="codex-item" data-codex-id="${it.id}">
+              <div class="codex-thumb">${getItemArtHtml(it.id)}</div>
+              <div style="font-size:9.5px;font-weight:900;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</div>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -669,8 +761,9 @@ function renderBattleShell() {
             <div id="battle-clock" style="font-size:11px;color:#fda4af;">交锋时间 0.0s</div>
           </div>
         </div>
-        <div>
-          <button class="btn" id="btn-skip">跳过动画</button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-gold" id="btn-speed">${battleSpeed > 2 ? "2x 极速" : "1x 正常"}</button>
+          <button class="btn" id="btn-skip">跳过</button>
         </div>
       </div>
 
@@ -711,6 +804,12 @@ function renderBattleShell() {
   `;
 
   bindHudButtons();
+  document.getElementById("btn-speed")?.addEventListener("click", () => {
+    SFX.tap();
+    battleSpeed = battleSpeed > 2 ? 1.6 : 3.2;
+    const btn = document.getElementById("btn-speed");
+    if (btn) btn.textContent = battleSpeed > 2 ? "2x 极速" : "1x 正常";
+  });
   document.getElementById("btn-skip")?.addEventListener("click", () => {
     SFX.tap();
     finishBattlePlayback();
@@ -727,7 +826,7 @@ function bindBattleEndButtons() {
   document.getElementById("btn-restart-end")?.addEventListener("click", () => {
     SFX.tap();
     clearRun();
-    state = createNewRun();
+    state = createNewRun(Math.random, null);
     phase = "prep";
     battlePlayback = null;
     render();
@@ -741,9 +840,9 @@ function bindHudButtons() {
     if (btn) btn.innerHTML = SFX.muted ? ico("soundOff") : ico("soundOn");
   });
 
-  document.getElementById("btn-recipes")?.addEventListener("click", () => {
+  document.getElementById("btn-codex")?.addEventListener("click", () => {
     SFX.tap();
-    showRecipes = !showRecipes;
+    showCodex = !showCodex;
     if (phase === "prep") render();
   });
 
@@ -751,21 +850,74 @@ function bindHudButtons() {
     SFX.tap();
     if (battlePlayback?.rafId) cancelAnimationFrame(battlePlayback.rafId);
     clearRun();
-    state = createNewRun();
+    state = createNewRun(Math.random, null);
     phase = "prep";
     battlePlayback = null;
     selected = null;
     expandMode = false;
+    showCodex = false;
     saveRun(state);
     render();
+  });
+}
+
+function bindModals() {
+  document.getElementById("btn-close-codex")?.addEventListener("click", () => {
+    SFX.tap();
+    showCodex = false;
+    render();
+  });
+  document.getElementById("codex-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "codex-backdrop") {
+      showCodex = false;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-codex-id]").forEach((el) => {
+    el.addEventListener("click", () => {
+      SFX.tap();
+      zoomItemId = el.dataset.codexId;
+      zoomSockets = [];
+      render();
+    });
+  });
+
+  document.getElementById("btn-close-zoom")?.addEventListener("click", () => {
+    SFX.tap();
+    zoomItemId = null;
+    zoomSockets = [];
+    render();
+  });
+  document.getElementById("zoom-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "zoom-backdrop") {
+      zoomItemId = null;
+      zoomSockets = [];
+      render();
+    }
   });
 }
 
 function render() {
   if (phase === "battle" && battlePlayback) return;
 
+  if (state.needsHeroPick) {
+    app.innerHTML = renderHeroSelect();
+    bindHudButtons();
+    bindModals();
+    document.querySelectorAll("[data-hero-id]").forEach((card) => {
+      card.addEventListener("click", () => {
+        SFX.coin();
+        selectHero(state, card.dataset.heroId);
+        saveRun(state);
+        render();
+      });
+    });
+    return;
+  }
+
   app.innerHTML = renderPrep();
   bindHudButtons();
+  bindModals();
 
   document.querySelectorAll("[data-route-id]").forEach((card) => {
     card.addEventListener("click", () => {

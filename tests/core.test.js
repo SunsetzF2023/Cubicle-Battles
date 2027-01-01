@@ -124,5 +124,27 @@ describe("State, Expansion, Socketing & Battle", () => {
     expect(res.win).toBe(true);
     expect(res.frames.length).toBeGreaterThan(2);
     expect(res.logs.length).toBeGreaterThan(0);
+    expect(res.mvpStats.length).toBe(2);
+    expect(res.mvpStats[0].dmgDealt).toBeGreaterThan(0);
+  });
+
+  it("applies Hero passive bonuses in battle", () => {
+    const res = simulateBattle(
+      {
+        name: "产品部画饼总监",
+        hp: 60,
+        passive: { shieldMult: 1.2, startSlack: 2 },
+        units: [{ uid: "p1", itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] }],
+      },
+      {
+        name: "敌方",
+        hp: 40,
+        units: [{ uid: "e1", itemId: "intern", x: 1, y: 1, rot: 0, sockets: [] }],
+      },
+      null,
+      () => 0.5
+    );
+    expect(res.frames[0].player.slack).toBe(2);
+    expect(res.mvpStats[0].shieldGiven % 6).toBe(0); // 5 * 1.2 = 6 per trigger
   });
 });

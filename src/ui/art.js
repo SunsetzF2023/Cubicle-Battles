@@ -166,6 +166,62 @@ const SVGS = {
     <circle cx="92" cy="36.5" r="3" fill="#1e293b"/>
     <circle cx="92" cy="53.5" r="3" fill="#fff"/>
   </svg>`,
+
+  coffee_machine: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+    <rect width="120" height="120" fill="#fef3c7"/>
+    <rect x="24" y="18" width="72" height="86" rx="8" fill="#475569" stroke="#1e293b" stroke-width="3.5"/>
+    <rect x="32" y="26" width="56" height="16" rx="3" fill="#1e293b"/>
+    <circle cx="44" cy="34" r="4" fill="#22c55e"/>
+    <circle cx="58" cy="34" r="4" fill="#facc15"/>
+    <circle cx="72" cy="34" r="4" fill="#ef4444"/>
+    <rect x="34" y="50" width="52" height="44" rx="4" fill="#cbd5e1" stroke="#1e293b" stroke-width="2.5"/>
+    <line x1="60" y1="50" x2="60" y2="68" stroke="#78350f" stroke-width="5"/>
+    <rect x="44" y="68" width="32" height="24" rx="3" fill="#fff" stroke="#1e293b" stroke-width="3"/>
+    <path d="M76 74 Q86 74 86 81 Q86 88 76 88" fill="none" stroke="#1e293b" stroke-width="3"/>
+  </svg>`,
+
+  hrbp: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+    <rect width="120" height="120" fill="#f3e8ff"/>
+    <circle cx="60" cy="44" r="22" fill="#fed7aa" stroke="#1e293b" stroke-width="3.5"/>
+    <path d="M36 42 Q60 12 84 42" fill="#4c1d95" stroke="#1e293b" stroke-width="3"/>
+    <rect x="42" y="40" width="14" height="8" rx="2" fill="#fff" stroke="#1e293b" stroke-width="2.5"/>
+    <rect x="64" y="40" width="14" height="8" rx="2" fill="#fff" stroke="#1e293b" stroke-width="2.5"/>
+    <line x1="56" y1="44" x2="64" y2="44" stroke="#1e293b" stroke-width="2.5"/>
+    <path d="M50 56 Q60 63 70 56" fill="none" stroke="#1e293b" stroke-width="2.5"/>
+    <rect x="30" y="72" width="60" height="40" rx="6" fill="#7e22ce" stroke="#1e293b" stroke-width="3.5"/>
+    <rect x="74" y="64" width="24" height="30" rx="3" fill="#fef08a" stroke="#1e293b" stroke-width="2.5"/>
+  </svg>`,
+
+  old_fox: `<svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg">
+    <rect width="100" height="150" fill="#e2e8f0"/>
+    <circle cx="50" cy="48" r="22" fill="#fed7aa" stroke="#1e293b" stroke-width="3.5"/>
+    <path d="M28 42 Q50 22 72 42" fill="#64748b" stroke="#1e293b" stroke-width="3"/>
+    <path d="M38 46 Q43 42 47 46 M53 46 Q58 42 62 46" fill="none" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+    <path d="M40 58 Q50 64 60 58" fill="none" stroke="#1e293b" stroke-width="2.5"/>
+    <rect x="20" y="78" width="60" height="58" rx="8" fill="#334155" stroke="#1e293b" stroke-width="3.5"/>
+    <rect x="64" y="88" width="22" height="30" rx="4" fill="#d97706" stroke="#1e293b" stroke-width="3"/>
+    <path d="M70 84 Q75 74 80 84" fill="none" stroke="#ef4444" stroke-width="2.5"/>
+  </svg>`,
+
+  outsource_team: `<svg viewBox="0 0 140 90" xmlns="http://www.w3.org/2000/svg">
+    <rect width="140" height="90" fill="#dbeafe"/>
+    <circle cx="44" cy="36" r="14" fill="#fed7aa" stroke="#1e293b" stroke-width="3"/>
+    <circle cx="96" cy="36" r="14" fill="#fde68a" stroke="#1e293b" stroke-width="3"/>
+    <path d="M28 32 Q44 16 60 32" fill="#facc15" stroke="#1e293b" stroke-width="2.5"/>
+    <path d="M80 32 Q96 16 112 32" fill="#facc15" stroke="#1e293b" stroke-width="2.5"/>
+    <rect x="22" y="54" width="44" height="28" rx="5" fill="#2563eb" stroke="#1e293b" stroke-width="3"/>
+    <rect x="74" y="54" width="44" height="28" rx="5" fill="#1d4ed8" stroke="#1e293b" stroke-width="3"/>
+  </svg>`,
+
+  office_emperor: `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+    <rect width="120" height="120" fill="#fef08a"/>
+    <polygon points="32,36 42,14 60,28 78,14 88,36" fill="#f59e0b" stroke="#1e293b" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="60" cy="54" r="22" fill="#fed7aa" stroke="#1e293b" stroke-width="3.5"/>
+    <rect x="44" y="48" width="32" height="9" rx="2" fill="#1e293b"/>
+    <path d="M48 66 Q60 74 72 66" fill="#fff" stroke="#1e293b" stroke-width="2.5"/>
+    <rect x="24" y="82" width="72" height="34" rx="8" fill="#7c2d12" stroke="#1e293b" stroke-width="3.5"/>
+    <rect x="52" y="82" width="16" height="34" fill="#facc15" stroke="#1e293b" stroke-width="2.5"/>
+  </svg>`,
 };
 
 export function getItemArtHtml(itemId, cls = "card-art-img") {
@@ -197,6 +253,11 @@ const PROJ_MAP = {
   fullstack_horse: "keyboard",
   parachute_exec: "pie",
   invisible_slacker: "pan",
+  coffee_machine: "boba",
+  hrbp: "paper",
+  old_fox: "pan",
+  outsource_team: "folder",
+  office_emperor: "pie",
 };
 
 export function getProjectileSvg(itemId) {
